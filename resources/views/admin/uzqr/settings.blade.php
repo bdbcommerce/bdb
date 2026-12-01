@@ -8,7 +8,9 @@
     $h = 'text-xs font-semibold text-slate-500 uppercase tracking-wide';
     $hint = 'text-xs text-slate-400 mt-1';
     $check = 'size-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400';
-    $env = fn (string $name) => filled(config('services.uzqr.'.$name));
+    $env = fn (string $name) => \App\Models\UzqrSetting::fromEnv($name);
+    $locked = 'bg-slate-100 text-slate-500 cursor-not-allowed';
+    $envHint = fn (string $name) => 'Set in .env ('.\App\Models\UzqrSetting::ENV[$name].'). Change it there.';
     // After a validation error the form comes back as it was sent: a box nobody ticked sends nothing.
     $sent = session()->hasOldInput();
     $builtin = $sent ? (array) old('builtin_icons', []) : $settings->builtinIcons();
@@ -43,25 +45,45 @@
             <div class="grid gap-4 sm:grid-cols-2">
                 <div>
                     <label for="api_key" class="block text-sm font-medium text-slate-700 mb-1">API key (token)</label>
-                    <input type="password" id="api_key" name="api_key" autocomplete="new-password" maxlength="500" placeholder="{{ $source ? 'Leave empty to keep the current key' : 'Paste the key from the UzQR cabinet' }}" class="{{ $input }} font-mono">
-                    <p class="{{ $hint }}">{{ ['settings' => 'A key is saved here (encrypted). It is never shown again.', 'env' => 'Using the key from .env (UZQR_API_KEY). A key typed here replaces it.'][$source] ?? 'No key yet. Create one in the UzQR cabinet and paste it here.' }}</p>
-                    @if($source === 'settings')
+                    @if($env('key'))
+                        <input type="text" id="api_key" value="••••••••••••" disabled aria-describedby="api_key_hint" class="{{ $input }} {{ $locked }} font-mono">
+                        <p id="api_key_hint" class="{{ $hint }}">{{ $envHint('key') }} The key itself is never shown.</p>
+                    @else
+                        <input type="password" id="api_key" name="api_key" autocomplete="new-password" maxlength="500" placeholder="{{ $source ? 'Leave empty to keep the current key' : 'Paste the key from the UzQR cabinet' }}" class="{{ $input }} font-mono">
+                        <p class="{{ $hint }}">{{ $source === 'settings' ? 'A key is saved here (encrypted). It is never shown again.' : 'No key yet. Create one in the UzQR cabinet and paste it here.' }}</p>
+                    @endif
+                    @if($settings->storedKey() !== null)
                         <label class="mt-2 inline-flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" name="remove_key" value="1" class="{{ $check }}"> Remove the saved key</label>
                     @endif
                 </div>
                 <div>
                     <label for="base_url" class="block text-sm font-medium text-slate-700 mb-1">UzQR API address</label>
-                    <input type="url" id="base_url" name="base_url" value="{{ old('base_url', $settings->base_url) }}" maxlength="200" placeholder="{{ $env('base_url') ? config('services.uzqr.base_url').' (.env)' : 'https://…' }}" class="{{ $input }}">
-                    <p class="{{ $hint }}">Starts with https://, without /api/v1/pos. UzQR gives it with the key.</p>
+                    @if($env('base_url'))
+                        <input type="text" id="base_url" value="{{ config('services.uzqr.base_url') }}" disabled aria-describedby="base_url_hint" class="{{ $input }} {{ $locked }}">
+                        <p id="base_url_hint" class="{{ $hint }}">{{ $envHint('base_url') }}</p>
+                    @else
+                        <input type="url" id="base_url" name="base_url" value="{{ old('base_url', $settings->base_url) }}" maxlength="200" placeholder="https://…" class="{{ $input }}">
+                        <p class="{{ $hint }}">Starts with https://, without /api/v1/pos. UzQR gives it with the key.</p>
+                    @endif
                 </div>
                 <div>
                     <label for="inn" class="block text-sm font-medium text-slate-700 mb-1">Company INN</label>
-                    <input type="text" id="inn" name="inn" value="{{ old('inn', $settings->inn) }}" maxlength="14" inputmode="numeric" placeholder="{{ $env('inn') ? config('services.uzqr.inn').' (.env)' : '9 digits (PINFL: 14)' }}" class="{{ $input }} font-mono">
+                    @if($env('inn'))
+                        <input type="text" id="inn" value="{{ config('services.uzqr.inn') }}" disabled aria-describedby="inn_hint" class="{{ $input }} {{ $locked }} font-mono">
+                        <p id="inn_hint" class="{{ $hint }}">{{ $envHint('inn') }}</p>
+                    @else
+                        <input type="text" id="inn" name="inn" value="{{ old('inn', $settings->inn) }}" maxlength="14" inputmode="numeric" placeholder="9 digits (PINFL: 14)" class="{{ $input }} font-mono">
+                    @endif
                 </div>
                 <div>
                     <label for="fiscal_module" class="block text-sm font-medium text-slate-700 mb-1">Fiscal module number</label>
-                    <input type="text" id="fiscal_module" name="fiscal_module" value="{{ old('fiscal_module', $settings->fiscal_module) }}" maxlength="14" placeholder="{{ $env('fiscal_module') ? config('services.uzqr.fiscal_module').' (.env)' : '14 letters and digits' }}" class="{{ $input }} font-mono">
-                    <p class="{{ $hint }}">UzQR requires it on every invoice.</p>
+                    @if($env('fiscal_module'))
+                        <input type="text" id="fiscal_module" value="{{ config('services.uzqr.fiscal_module') }}" disabled aria-describedby="fiscal_module_hint" class="{{ $input }} {{ $locked }} font-mono">
+                        <p id="fiscal_module_hint" class="{{ $hint }}">{{ $envHint('fiscal_module') }}</p>
+                    @else
+                        <input type="text" id="fiscal_module" name="fiscal_module" value="{{ old('fiscal_module', $settings->fiscal_module) }}" maxlength="14" placeholder="14 letters and digits" class="{{ $input }} font-mono">
+                        <p class="{{ $hint }}">UzQR requires it on every invoice.</p>
+                    @endif
                 </div>
             </div>
         </div>
@@ -158,5 +180,42 @@
 
         <button class="bg-slate-900 text-white text-sm font-medium rounded-lg px-5 py-2.5 hover:bg-slate-700">Save</button>
     </form>
+
+    <div class="bg-white border border-slate-200 rounded-xl overflow-hidden" id="latest">
+        <div class="px-6 py-4 flex flex-wrap items-center gap-3 border-b border-slate-100">
+            <h2 class="{{ $h }}">Latest payment codes</h2>
+            <a href="{{ route('admin.uzqr.index') }}" class="ml-auto text-xs font-medium text-slate-700 underline hover:text-slate-900">All {{ $total }} — UzQR payments</a>
+        </div>
+        @if($latest->isEmpty())
+            <p class="px-6 py-8 text-sm text-slate-500 text-center">No UzQR payment codes yet</p>
+        @else
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="text-left text-xs text-slate-500">
+                            <th scope="col" class="px-6 py-2 font-medium">Created</th>
+                            <th scope="col" class="px-3 py-2 font-medium text-right">Amount, so'm</th>
+                            <th scope="col" class="px-3 py-2 font-medium">Status</th>
+                            <th scope="col" class="px-3 py-2 font-medium">Asked by</th>
+                            <th scope="col" class="px-3 py-2 font-medium">Fiscal receipt</th>
+                            <th scope="col" class="px-6 py-2 font-medium">Note</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($latest as $invoice)
+                            <tr class="border-t border-slate-100 align-top">
+                                <td class="px-6 py-2 whitespace-nowrap text-slate-600">{{ $invoice->created_at->timezone('Asia/Tashkent')->format('d.m.Y H:i') }}</td>
+                                <td class="px-3 py-2 whitespace-nowrap text-right font-semibold text-slate-900">{{ $invoice->amountText() }}</td>
+                                <td class="px-3 py-2 whitespace-nowrap"><span class="text-[11px] font-medium rounded-full px-2 py-0.5 {{ ['paid' => 'bg-slate-900 text-white', 'pending' => 'border border-slate-400 text-slate-700'][$invoice->status] ?? 'border border-slate-200 text-slate-500' }}">{{ $invoice->statusLabel() }}</span></td>
+                                <td class="px-3 py-2 text-slate-600">{{ $invoice->requested_by_name ?: '—' }}</td>
+                                <td class="px-3 py-2 whitespace-nowrap text-slate-600">{{ $invoice->status !== 'paid' ? '—' : ($invoice->receipt_sent_at ? 'Sent '.$invoice->receipt_sent_at->timezone('Asia/Tashkent')->format('d.m.Y H:i') : 'Not sent yet') }}</td>
+                                <td class="px-6 py-2 text-xs text-slate-600 wrap-anywhere min-w-40">{{ $invoice->error ?: ($invoice->paid_at ? 'paid '.$invoice->paid_at->timezone('Asia/Tashkent')->format('d.m.Y H:i') : '') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </div>
 </div>
 @endsection

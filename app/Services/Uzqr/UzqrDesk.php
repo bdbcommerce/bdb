@@ -7,6 +7,7 @@ use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramUser;
 use App\Models\UzqrInvoice;
 use App\Models\UzqrSetting;
+use App\Services\AiErrorAlerts;
 use App\Services\Telegram\TelegramApi;
 use App\Services\TelegramNotifier;
 use Illuminate\Support\Facades\Cache;
@@ -168,7 +169,7 @@ class UzqrDesk
             default => null,
         };
         if ($problem !== null) {
-            $this->problem($context, $problem);
+            $this->problem($context, $problem, fault: ! str_starts_with($problem, 'The amount must be') && ! str_starts_with($problem, 'Too many UzQR codes'));
 
             return true;
         }
@@ -245,6 +246,10 @@ class UzqrDesk
         if ($claimed === 1 && ($change['status'] ?? null) === 'paid') {
             $this->paid($invoice);
         }
+        // A code that ended with an error (UzQR lost it, or could not be asked for days) is told to the admins once.
+        if ($claimed === 1 && isset($change['error'])) {
+            $this->toAdmins('code of '.e($invoice->amountText()).' so\'m, chat <code>'.e($invoice->chat_id).'</code>', $change['error'], 'uzqr-alert:codes'); // all codes together: a UzQR outage ends many at once
+        }
 
         return $invoice->status;
     }
@@ -312,26 +317,56 @@ class UzqrDesk
 
     /**
      * Something went wrong. The details (setting names, UzQR's own words) go only to the employee's private chat with
-     * the bot, or to the sales chat; a group — clients may be in it — gets one plain line, and a customer's Premium
-     * chat nothing.
+     * the bot, and to the admins' chat (adminChat); a group — clients may be in it — gets one plain line, and a
+     * customer's Premium chat nothing. What the chat sees and what the admins get are counted apart, and faults apart
+     * from a person's own slips, so six wrong amounts never mute the alert about a real fault.
      */
-    private function problem(array $context, string $text): void
+    private function problem(array $context, string $text, bool $fault = true): void
     {
         Log::warning('UzQR: '.$text, ['chat' => $context['chat_id'], 'source' => $context['source']]);
-        if (! RateLimiter::attempt('uzqr-problem:'.$context['chat_id'], self::PROBLEMS_PER_HOUR, fn () => true, 3600)) {
-            return;
-        }
+        $isAdminChat = self::adminChat() === (string) $context['chat_id'];
+        $alertKey = 'uzqr-alert:'.($fault ? 'fault' : 'slip').':'.$context['chat_id'];
+        $show = RateLimiter::attempt('uzqr-problem:'.($fault ? 'fault:' : '').$context['chat_id'], self::PROBLEMS_PER_HOUR, fn () => true, 3600);
         $reply = $context['request_message_id'] ? ['reply_parameters' => ['message_id' => $context['request_message_id'], 'allow_sending_without_reply' => true]] : [];
         if ($context['source'] === 'bot') {
-            rescue(fn () => $this->api->call('sendMessage', ['chat_id' => $context['chat_id'], 'text' => 'UzQR: '.$text] + $reply), report: false);
+            if ($show) {
+                rescue(fn () => $this->api->call('sendMessage', ['chat_id' => $context['chat_id'], 'text' => 'UzQR: '.$text] + $reply), report: false);
+            }
+            // The person's own slip (amount, too many codes) is theirs to fix; a fault goes to the admins too.
+            if ($fault && ! $isAdminChat) {
+                $this->toAdmins('asked in the bot chat <code>'.e($context['chat_id']).'</code>', $text, $alertKey);
+            }
 
             return;
         }
-        if ($context['source'] === 'group') {
+        // A group that is the admins' chat gets the details below, not both messages.
+        if ($context['source'] === 'group' && $show && ! $isAdminChat) {
             rescue(fn () => $this->api->call('sendMessage', ['chat_id' => $context['chat_id'], 'text' => 'UzQR: kod yaratilmadi / код не создан.'] + $reply), report: false);
         }
         $where = $context['source'] === 'premium' ? 'the Premium-account chat' : 'the group';
-        rescue(fn () => $this->notifier->send('⚠️ <b>UzQR</b> (asked in '.$where.' <code>'.e($context['chat_id']).'</code>): '.e($text)), report: false);
+        $this->toAdmins('asked in '.$where.' <code>'.e($context['chat_id']).'</code>', $text, $alertKey);
+    }
+
+    /** The admins' chat: TELEGRAM_ALERT_CHAT_ID, else the sales chat. */
+    public static function adminChat(): ?string
+    {
+        $chat = config('services.telegram.alert_chat_id') ?: config('services.telegram.chat_id');
+
+        return filled($chat) ? (string) $chat : null;
+    }
+
+    /**
+     * @param  string  $where  HTML, already escaped
+     * @param  string  $limit  the allowance it is counted on: at most PROBLEMS_PER_HOUR an hour
+     */
+    private function toAdmins(string $where, string $text, string $limit = 'uzqr-alert:other'): void
+    {
+        if (($chat = self::adminChat()) === null || ! RateLimiter::attempt($limit, self::PROBLEMS_PER_HOUR, fn () => true, 3600)) {
+            return;
+        }
+        $text = AiErrorAlerts::withoutSecrets($text, UzqrSetting::current()->credential('key'), config('services.uzqr.key'), UzqrSetting::current()->storedKey());
+        rescue(fn () => $this->api->sendMessage($chat, '⚠️ <b>UzQR</b> ('.$where.'): '.e(mb_strimwidth($text, 0, 600, '…'))."\n".e(route('admin.uzqr.index')),
+            ['parse_mode' => 'HTML', 'disable_web_page_preview' => true]), report: false);
     }
 
     private function extra(UzqrInvoice $invoice, ?int $replyTo = null): array

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\AdminMiddleware;
 use App\Models\TelegramChat;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -46,7 +47,7 @@ class SecurityGroupBulkKindTest extends TestCase
         $route = Route::getRoutes()->getByName('admin.telegram-groups.kinds');
         $this->assertSame(['PUT'], $route->methods());
         $this->assertContains('web', $route->gatherMiddleware());
-        $this->assertContains(\App\Http\Middleware\AdminMiddleware::class, $route->gatherMiddleware());
+        $this->assertContains(AdminMiddleware::class, $route->gatherMiddleware());
         // Not one of the CSRF-exempt paths (chat/*, telegram/webhook, mcp, api/catalog).
         $this->assertSame('admin/telegram-groups/kind', $route->uri());
 

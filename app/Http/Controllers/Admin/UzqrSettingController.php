@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\UzqrIcon;
+use App\Models\UzqrInvoice;
 use App\Models\UzqrSetting;
 use App\Services\Uzqr\UzqrClient;
 use App\Services\Uzqr\UzqrQr;
@@ -21,6 +22,8 @@ class UzqrSettingController extends Controller
             'settings' => UzqrSetting::current(),
             'icons' => UzqrIcon::orderBy('id')->get(),
             'missing' => $client->missing(),
+            'latest' => UzqrInvoice::orderByDesc('id')->limit(15)->get(),
+            'total' => UzqrInvoice::count(),
         ]);
     }
 
@@ -62,9 +65,10 @@ class UzqrSettingController extends Controller
         $settings = UzqrSetting::current();
         $settings->fill([
             'enabled' => $request->boolean('enabled'),
-            'base_url' => isset($data['base_url']) ? rtrim($data['base_url'], '/') : null,
-            'inn' => $data['inn'] ?? null,
-            'fiscal_module' => $data['fiscal_module'] ?? null,
+            // A detail set in .env is locked in the form: whatever is posted for it is ignored, the saved value stays.
+            'base_url' => UzqrSetting::fromEnv('base_url') ? $settings->base_url : (isset($data['base_url']) ? rtrim($data['base_url'], '/') : null),
+            'inn' => UzqrSetting::fromEnv('inn') ? $settings->inn : ($data['inn'] ?? null),
+            'fiscal_module' => UzqrSetting::fromEnv('fiscal_module') ? $settings->fiscal_module : ($data['fiscal_module'] ?? null),
             // One paragraph of plain text; control characters never reach a caption.
             'comment' => filled($data['comment'] ?? null) ? trim(preg_replace('/[^\P{C}\n]+/u', '', str_replace("\r", '', $data['comment'])) ?? '') ?: null : null,
             'icons_enabled' => $request->boolean('icons_enabled'),
@@ -73,7 +77,7 @@ class UzqrSettingController extends Controller
             'min_amount' => $data['min_amount'] ?? null, 'max_amount' => $data['max_amount'] ?? null, 'daily_limit' => $data['daily_limit'] ?? null,
         ]);
         // The key is written only when a new one is typed; it is never shown again.
-        if (filled($data['api_key'] ?? null)) {
+        if (filled($data['api_key'] ?? null) && ! UzqrSetting::fromEnv('key')) {
             $settings->api_key = $data['api_key'];
         } elseif ($request->boolean('remove_key')) {
             $settings->api_key = null;

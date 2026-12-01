@@ -25,6 +25,8 @@ class UzqrTest extends TestCase
 
     private array $status = ['invoice_id' => 'INV123', 'status' => 1, 'pay_id' => null];
 
+    private int $statusCode = 200;
+
     /** [body, HTTP status] of the create and cancel answers. */
     private array $create = [['invoice_id' => 'INV123', 'qr_text' => 'https://pay.uzqr.test/q/INV123'], 200];
 
@@ -37,7 +39,7 @@ class UzqrTest extends TestCase
             'services.uzqr.base_url' => 'https://uzqr.test', 'services.uzqr.inn' => '301234567', 'services.uzqr.key' => 'secret-key', 'services.uzqr.fiscal_module' => 'AB123456789012']);
         Http::fake([
             'uzqr.test/api/v1/pos/invoice/create' => fn () => Http::response(...$this->create),
-            'uzqr.test/api/v1/pos/invoice/status*' => fn () => Http::response($this->status),
+            'uzqr.test/api/v1/pos/invoice/status*' => fn () => Http::response($this->status, $this->statusCode),
             'uzqr.test/api/v1/pos/invoice/cancel' => fn () => Http::response(...$this->cancel),
             'uzqr.test/api/v1/pos/receipt/send' => Http::response('', 200),
             'api.telegram.org/*/sendPhoto' => Http::response(['ok' => true, 'result' => ['message_id' => 900]]),
@@ -171,6 +173,52 @@ class UzqrTest extends TestCase
         $last = Http::recorded(fn (Request $r) => str_contains($r->url(), '/sendMessage'))->last()[0]->data();
         $this->assertSame('-100555', (string) $last['chat_id']);
         $this->assertStringNotContainsString('secret-key', json_encode($last));
+    }
+
+    public function test_errors_go_to_the_admin_chat(): void
+    {
+        config(['services.telegram.alert_chat_id' => '-100777']);
+        $to = fn () => Http::recorded(fn (Request $r) => str_contains($r->url(), '/sendMessage'))->map(fn ($pair) => (string) $pair[0]->data()['chat_id'])->values()->all();
+        $bot = fn (string $text) => $this->hook(['message' => ['message_id' => ++$this->mid, 'date' => now()->getTimestamp(), 'text' => $text,
+            'chat' => ['id' => 7005, 'type' => 'private'], 'from' => ['id' => 7005, 'first_name' => 'Aziz']]]);
+        $this->employee(7005);
+
+        // The person's own slip stays with them.
+        $bot('500 uzqr');
+        $this->assertSame(['7005'], $to());
+
+        // A fault (UzQR refused) is told to them and to the admins — the alerts chat, not the sales chat.
+        $this->create = [['error' => ['error_code' => 1001, 'message' => 'Auth failed for secret-key', 'user_message' => '']], 401];
+        $bot('10000 uzqr');
+        $this->assertSame(['7005', '7005', '-100777'], $to());
+        $alert = Http::recorded(fn (Request $r) => str_contains($r->url(), '/sendMessage'))->last()[0]->data();
+        $this->assertStringContainsString('UzQR did not create the code', $alert['text']);
+        $this->assertStringNotContainsString('secret-key', $alert['text']);
+
+        // From a group the details go to the admins as well.
+        $this->employee();
+        $this->group('10000 uzqr');
+        $this->assertSame(['-1009001', '-100777'], array_slice($to(), -2));
+
+        // A waiting code UzQR no longer knows ends with an error: told once.
+        $invoice = UzqrInvoice::create(['external_id' => 'EXT1', 'invoice_id' => 'INV9', 'amount' => 10000, 'status' => 'pending', 'source' => 'bot', 'chat_id' => '7005']);
+        [$this->status, $this->statusCode] = [['error' => ['error_code' => 3001, 'message' => 'Invoice was not found']], 404];
+        $before = count($to());
+        app(UzqrDesk::class)->check($invoice);
+        app(UzqrDesk::class)->check($invoice->refresh());
+        $this->assertSame(['rejected', $before + 1, '-100777'], [$invoice->refresh()->status, count($to()), last($to())]);
+    }
+
+    public function test_the_settings_page_lists_the_latest_codes(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin)->get(route('admin.uzqr-settings.edit'))->assertOk()->assertSee('Latest payment codes')->assertSee('No UzQR payment codes yet');
+
+        UzqrInvoice::create(['external_id' => 'EXT1', 'amount' => 10000, 'status' => 'paid', 'source' => 'bot', 'chat_id' => '7005', 'requested_by_name' => 'Aziz <b>', 'paid_at' => now()]);
+        UzqrInvoice::create(['external_id' => 'EXT2', 'amount' => 250000, 'status' => 'failed', 'source' => 'group', 'chat_id' => '-1', 'error' => 'UzQR returned no QR code.']);
+        $this->actingAs($admin)->get(route('admin.uzqr-settings.edit'))->assertOk()
+            ->assertSeeInOrder(['250 000', 'Not created', 'UzQR returned no QR code.', '10 000', 'Paid', 'Aziz &lt;b&gt;', 'Not sent yet'], false)
+            ->assertSee('All 2');
     }
 
     public function test_a_refused_invoice_is_kept_as_failed(): void

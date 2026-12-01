@@ -147,7 +147,7 @@ class UzqrSettingsTest extends TestCase
     public function test_the_saved_settings_are_used_for_a_real_code(): void
     {
         config(['services.telegram.bot_token' => '123:abc', 'services.telegram.webhook_secret' => self::SECRET, 'services.telegram.chat_id' => '-100555',
-            'services.uzqr.base_url' => 'https://env.uzqr.test', 'services.uzqr.inn' => '111111111', 'services.uzqr.key' => 'env-key', 'services.uzqr.fiscal_module' => 'ENV12345678901']);
+            'services.uzqr.fiscal_module' => 'ENV12345678901']);
         Http::fake([
             '*/api/v1/pos/invoice/create' => Http::response(['invoice_id' => 'INV123', 'qr_text' => 'https://pay.uzqr.test/q/INV123']),
             'api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 900]]),
@@ -171,5 +171,36 @@ class UzqrSettingsTest extends TestCase
         $this->assertStringContainsString("UzQR · 10 000 so'm", $photo);
         $this->assertStringContainsString('Rahmat! BDB', $photo);
         $this->assertStringNotContainsString('skanerlang', $photo);
+    }
+
+    public function test_details_set_in_env_are_shown_locked_and_win_over_saved_ones(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin)->put(route('admin.uzqr-settings.update'), $this->form(['api_key' => 'saved-key-123', 'base_url' => 'https://api.uzqr.test', 'inn' => '301234567', 'fiscal_module' => 'AB123456789012']))->assertSessionHasNoErrors();
+        config(['services.uzqr.base_url' => 'https://env.uzqr.test', 'services.uzqr.inn' => '111111111', 'services.uzqr.key' => 'env-key-12345']);
+
+        // The .env values are in use; the fiscal module, not in .env, is still the saved one.
+        $settings = UzqrSetting::current();
+        $this->assertSame(['https://env.uzqr.test', '111111111', 'env-key-12345', 'AB123456789012', 'env'],
+            [$settings->credential('base_url'), $settings->credential('inn'), $settings->credential('key'), $settings->credential('fiscal_module'), $settings->keySource()]);
+
+        // Shown, disabled and without a name; the key only as dots.
+        $html = $this->actingAs($admin)->get(route('admin.uzqr-settings.edit'))->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/<input type="text" id="base_url" value="https:\/\/env\.uzqr\.test" disabled(?![^>]*name=)[^>]*>/', $html);
+        $this->assertMatchesRegularExpression('/<input type="text" id="inn" value="111111111" disabled(?![^>]*name=)[^>]*>/', $html);
+        $this->assertMatchesRegularExpression('/<input type="text" id="api_key" value="•+" disabled(?![^>]*name=)[^>]*>/u', $html);
+        $this->assertMatchesRegularExpression('/<input type="text" id="fiscal_module" name="fiscal_module" value="AB123456789012"/', $html);
+        $this->assertStringContainsString('Set in .env (UZQR_INN). Change it there.', $html);
+        $this->assertStringNotContainsString('env-key-12345', $html);
+        $this->assertStringNotContainsString('saved-key-123', $html);
+
+        // Whatever is posted for a locked field changes nothing; an unlocked one is saved.
+        $this->actingAs($admin)->put(route('admin.uzqr-settings.update'), $this->form(['api_key' => 'forced-key-999', 'base_url' => 'https://other.uzqr.test', 'inn' => '222222222', 'fiscal_module' => 'CD123456789012']))->assertSessionHasNoErrors();
+        $settings = UzqrSetting::current();
+        $this->assertSame(['https://api.uzqr.test', '301234567', 'saved-key-123', 'CD123456789012'], [$settings->base_url, $settings->inn, $settings->storedKey(), $settings->fiscal_module]);
+
+        // Without the .env lines the saved values are used again.
+        config(['services.uzqr.base_url' => null, 'services.uzqr.inn' => null, 'services.uzqr.key' => null]);
+        $this->assertSame(['https://api.uzqr.test', 'saved-key-123', 'settings'], [$settings->credential('base_url'), $settings->credential('key'), $settings->keySource()]);
     }
 }

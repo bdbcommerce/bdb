@@ -3,6 +3,7 @@
 namespace App\Services\Uzqr;
 
 use App\Models\UzqrSetting;
+use App\Services\AiErrorAlerts;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -118,6 +119,9 @@ class UzqrClient
             $code = is_numeric($error['error_code'] ?? null) ? (int) $error['error_code'] : null;
             // The provider's own words, one line, never trusted as HTML.
             $text = is_string($error['user_message'] ?? null) ? $error['user_message'] : (is_string($error['message'] ?? null) ? $error['message'] : 'HTTP '.$response->status());
+
+            // Masked before it is cut, so every reader (the invoice row, the log, the chats) gets it without our keys.
+            $text = AiErrorAlerts::withoutSecrets($text, $key, config('services.uzqr.key'), UzqrSetting::current()->storedKey());
 
             return $failed($response->status(), $code, mb_substr(trim(preg_replace('/[\p{C}\s]+/u', ' ', $text) ?? ''), 0, 200));
         }

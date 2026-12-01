@@ -30,15 +30,26 @@ class UzqrSetting extends Model
         return $settings->wasRecentlyCreated ? $settings->refresh() : $settings;
     }
 
-    /** base_url | inn | key | fiscal_module: the value saved here, else the one in .env. */
+    /** The connection details .env may hold: name => its .env line. */
+    public const ENV = ['base_url' => 'UZQR_BASE_URL', 'inn' => 'UZQR_INN', 'key' => 'UZQR_API_KEY', 'fiscal_module' => 'UZQR_FISCAL_MODULE'];
+
+    /** A value set in .env is the one in use: the form shows it and cannot change it. */
+    public static function fromEnv(string $name): bool
+    {
+        return isset(self::ENV[$name]) && filled(config('services.uzqr.'.$name));
+    }
+
+    /** base_url | inn | key | fiscal_module: the one in .env, else the value saved here. */
     public function credential(string $name): string
     {
-        $own = match ($name) {
+        if (self::fromEnv($name)) {
+            return (string) config('services.uzqr.'.$name);
+        }
+
+        return (string) match ($name) {
             'key' => $this->storedKey(),
             default => $this->{$name},
         };
-
-        return filled($own) ? (string) $own : (string) config('services.uzqr.'.$name);
     }
 
     /** The key saved here (null when none, or when it cannot be decrypted after an APP_KEY change). */
@@ -54,7 +65,7 @@ class UzqrSetting extends Model
     /** Where the key in use comes from: settings | env | null. */
     public function keySource(): ?string
     {
-        return $this->storedKey() !== null ? 'settings' : (filled(config('services.uzqr.key')) ? 'env' : null);
+        return self::fromEnv('key') ? 'env' : ($this->storedKey() !== null ? 'settings' : null);
     }
 
     /** Built-in icons switched on (null in the database = all of them). @return list<string> */
