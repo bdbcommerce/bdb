@@ -65,6 +65,17 @@ return [
 
     // One bot does both jobs: customers chat with the AI assistant in private
     // messages (webhook), and new leads are posted to the sales chat_id.
+    // UzQR POS API: payment codes asked for in Telegram chats ("10000 sumga uzqr"). All four are needed.
+    'uzqr' => [
+        'base_url' => env('UZQR_BASE_URL'), // https://… without /api/v1/pos
+        'inn' => env('UZQR_INN'), // the company's INN (PINFL for a sole trader)
+        'key' => env('UZQR_API_KEY'),
+        'fiscal_module' => env('UZQR_FISCAL_MODULE'), // 14 characters
+        'min_amount' => (float) env('UZQR_MIN_AMOUNT', 1000),
+        'max_amount' => (float) env('UZQR_MAX_AMOUNT', 100000000),
+        'daily_limit' => (int) env('UZQR_DAILY_LIMIT', 300), // codes a day, everyone together
+    ],
+
     'telegram' => [
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'chat_id' => env('TELEGRAM_CHAT_ID'),

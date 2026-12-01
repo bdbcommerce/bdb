@@ -8,7 +8,7 @@
 @endphp
 
 @section('content')
-<div class="w-full max-w-3xl space-y-4">
+<div class="w-full space-y-4">
     <a href="{{ route('admin.sales-knowledge.index', ['kind' => $entry->kind]) }}" class="text-sm underline text-slate-600">← {{ $label }}</a>
     <form method="POST" action="{{ $entry->exists ? route('admin.sales-knowledge.update', $entry) : route('admin.sales-knowledge.store') }}" class="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         @csrf

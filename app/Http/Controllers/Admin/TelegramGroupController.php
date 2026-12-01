@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\ChatConversation;
 use App\Models\Client;
 use App\Models\CompanyLink;
+use App\Models\InvoiceMessage;
 use App\Models\InvoiceParserSetting;
 use App\Models\TelegramChat;
+use App\Models\TelegramUser;
 use App\Services\Companies\CompanyLookup;
 use App\Services\Telegram\TelegramApi;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Conversations → Telegram groups: every group the bot is in or was in (TelegramChat), what each is used for,
@@ -50,7 +53,10 @@ class TelegramGroupController extends Controller
             'roles' => $telegramGroup->roles(),
             'links' => CompanyLink::where('group_chat_id', $telegramGroup->chat_id)->with('client')->get(),
             'companies' => Client::orderBy('name')->limit(1000)->get(['id', 'name', 'inn']),
-            'members' => $telegramGroup->members(),
+            'members' => $members = $telegramGroup->members(),
+            'invoice' => $invoice = InvoiceParserSetting::current(),
+            'invoicePeople' => in_array('invoice_source', $telegramGroup->roles(), true) ? $this->invoicePeople($telegramGroup, $invoice, $members) : [],
+            'groupOptions' => $this->invoiceTargets($telegramGroup, $invoice),
             'conversations' => $telegramGroup->conversations()->orderByDesc('id')->limit(20)->get(['id', 'title', 'message_count', 'created_at', 'updated_at']),
         ]);
     }
@@ -128,6 +134,96 @@ class TelegramGroupController extends Controller
         return back()->with('success', $data['role'] === 'invoice_source'
             ? 'The bot now reads invoice photos in this group (its messages are no longer recorded as conversations).'
             : 'Read invoices are now posted to this group.');
+    }
+
+    /**
+     * The invoice source group's own settings: whose photos / PDFs are read (everyone, or the people ticked) and the
+     * group the read invoices are posted to. The same fields and rules as Invoice parser → Settings.
+     */
+    public function invoices(Request $request, TelegramChat $telegramGroup)
+    {
+        abort_unless($telegramGroup->isGroup(), 404);
+        $settings = InvoiceParserSetting::current();
+        if (! in_array('invoice_source', $telegramGroup->roles(), true)) {
+            return back()->withErrors(['invoices' => 'This group is not the invoice source. Press "Use as Invoice source" first.']);
+        }
+        $data = $request->validate([
+            'senders' => ['required', 'in:all,chosen'],
+            // The list is hidden while "Everyone" is chosen: what is left in it is not checked then.
+            'from_ids' => ['exclude_unless:senders,chosen', 'nullable', 'array', 'max:100'],
+            'from_ids.*' => ['exclude_unless:senders,chosen', 'string', 'regex:/^-?\d{1,20}$/'],
+            'other_ids' => ['exclude_unless:senders,chosen', 'nullable', 'string', 'max:500', 'regex:/^[\s,;]*(-?\d{1,20}([\s,;]+-?\d{1,20})*)?[\s,;]*$/'],
+            // The invoice chat (accountants) gets invoices only: never this group, the JSON/error recipient or the alerts chat.
+            'target_chat_id' => ['nullable', 'string', 'regex:/^-?[1-9]\d{0,19}$/', // one spelling per chat: no leading zeros
+                Rule::notIn(array_values(array_filter([$telegramGroup->chat_id, config('services.telegram.alert_chat_id'), config('services.telegram.chat_id'), trim((string) $settings->json_chat_id)], 'filled')))],
+        ], [
+            'from_ids.*.regex' => 'A sender ID is a number.',
+            'other_ids.regex' => 'IDs are numbers separated by commas, e.g. 123456789, 987654321.',
+            'target_chat_id.regex' => 'A chat ID is a number, e.g. -1001234567890 for a group.',
+            'target_chat_id.not_in' => 'Read invoices cannot go to this group itself, to the sales / alerts chat or to the JSON recipient. Choose another group.',
+        ]);
+
+        $ids = [];
+        if ($data['senders'] === 'chosen') {
+            $ids = InvoiceParserSetting::parseIds(implode(' ', $data['from_ids'] ?? []).' '.($data['other_ids'] ?? ''));
+            if ($ids === []) {
+                return back()->withFragment('invoices')->withInput()->withErrors(['from_ids' => 'Tick at least one person, or choose "Everyone in the group".']);
+            }
+            if (strlen(implode(', ', $ids)) > 1000) {
+                return back()->withFragment('invoices')->withInput()->withErrors(['from_ids' => 'Too many people — choose fewer, or "Everyone in the group".']);
+            }
+        }
+        $target = $data['target_chat_id'] ?? null;
+        if ($target !== null && $target !== trim((string) $settings->target_chat_id) && ($chat = TelegramChat::where('chat_id', $target)->first()) && ($chat->isGone() || $chat->type === 'channel' || ! $chat->isGroup())) {
+            return back()->withFragment('invoices')->withInput()->withErrors(['target_chat_id' => $chat->isGone() ? 'The bot is not in that group any more — add it back first.' : 'Read invoices can be sent only to a group.']);
+        }
+        $settings->fill(['source_from_ids' => implode(', ', $ids) ?: null, 'target_chat_id' => $target]);
+        // Nowhere to send the result: the parser goes off, as on its settings page, instead of silently reading nothing.
+        $off = $settings->enabled && ! $settings->hasResultChat();
+        $settings->enabled = $settings->enabled && ! $off;
+        $settings->save();
+        $back = redirect()->to(route('admin.telegram-groups.show', $telegramGroup).'#invoices');
+        if ($off) {
+            $back->withErrors(['target_chat_id' => 'The invoice parser is now switched off: there is no group to send the read invoices to. Choose a group, then switch it on in Invoice parser → Settings.']);
+        }
+
+        return $back->with('success', ($ids ? 'Invoices are read only from '.count($ids).' '.(count($ids) === 1 ? 'person' : 'people') : 'Invoices are read from everyone in the group')
+            .($target ? ' and posted to the chosen group.' : '. No invoice chat is chosen.'));
+    }
+
+    /** Groups the read invoices may go to: the bot is there, and it is not this group, a channel, the sales / alerts chat or the JSON recipient. */
+    private function invoiceTargets(TelegramChat $group, InvoiceParserSetting $settings)
+    {
+        $refused = TelegramChat::where(fn ($q) => $q->whereIn('bot_status', ['left', 'kicked'])->orWhereNotIn('type', ['group', 'supergroup']))->pluck('chat_id')
+            ->merge([$group->chat_id, config('services.telegram.alert_chat_id'), config('services.telegram.chat_id'), trim((string) $settings->json_chat_id)])
+            ->filter()->map(fn ($id) => (string) $id)->all();
+
+        return TelegramChat::options('groups')->except($refused);
+    }
+
+    /**
+     * People to tick as invoice senders: who posted invoices in the group, who wrote there while it was recorded,
+     * and whoever is allowed now. [id => ['name' => , 'invoices' => ]]
+     */
+    private function invoicePeople(TelegramChat $group, InvoiceParserSetting $settings, $members): array
+    {
+        $people = [];
+        foreach (InvoiceMessage::where('chat_id', $group->chat_id)->whereNotNull('sender_id')->orderByDesc('id')->limit(500)->get(['sender_id', 'sender']) as $m) {
+            $people[(string) $m->sender_id] ??= ['name' => (string) $m->sender, 'invoices' => 0];
+            $people[(string) $m->sender_id]['invoices']++;
+        }
+        foreach ($members as $id => $m) {
+            $people[(string) $id] ??= ['name' => (string) $m['name'], 'invoices' => 0];
+        }
+        foreach ($settings->fromIds() as $id) {
+            $people[(string) $id] ??= ['name' => '', 'invoices' => 0];
+        }
+        $users = TelegramUser::whereIn('telegram_id', array_map('strval', array_keys($people)))->get()->keyBy('telegram_id');
+        foreach ($people as $id => $p) {
+            $people[$id]['name'] = ($users[$id] ?? null)?->displayName() ?: ($p['name'] !== '' ? mb_substr($p['name'], 0, 100) : 'Unknown');
+        }
+
+        return $people;
     }
 
     public function link(Request $request, TelegramChat $telegramGroup, CompanyLookup $lookup)

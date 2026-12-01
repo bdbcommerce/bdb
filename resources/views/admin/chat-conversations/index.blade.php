@@ -21,7 +21,7 @@
     };
 @endphp
 
-<div class="max-w-4xl bg-white border border-slate-200 rounded-xl overflow-hidden">
+<div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
     {{-- Filters as messenger chips --}}
     <div class="px-3 sm:px-4 pt-3 pb-2 border-b border-slate-200 space-y-2">
         <p class="text-xs text-slate-500">

@@ -3,7 +3,7 @@
 @section('heading', $client->exists ? 'Company — '.$client->name : 'New company')
 
 @section('content')
-<div class="w-full max-w-3xl space-y-6">
+<div class="w-full space-y-6">
     <a href="{{ $client->exists ? route('admin.clients.show', $client) : route('admin.clients.index') }}" class="text-sm text-slate-600 underline">Back</a>
 
     <form method="POST" action="{{ $client->exists ? route('admin.clients.update', $client) : route('admin.clients.store') }}" class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">

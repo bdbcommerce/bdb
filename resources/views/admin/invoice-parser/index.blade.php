@@ -11,6 +11,7 @@
 @endphp
 
 @section('content')
+<p class="text-xs text-slate-500 mb-4">Who may send invoices and where they go is set on the source group's page (<a href="{{ route('admin.telegram-groups.index') }}" class="underline hover:text-slate-900">Telegram groups</a>). Everything else — on/off, model, sellers, JSON recipient, prompt, daily limit: <a href="{{ route('admin.invoice-parser.edit') }}" class="underline hover:text-slate-900">Invoice parser settings</a>.</p>
 @unless($settings->ready())
     <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
         The invoice parser is {{ $settings->enabled ? 'not fully set up' : 'off' }}. <a href="{{ route('admin.invoice-parser.edit') }}" class="underline font-medium">Open settings</a>.

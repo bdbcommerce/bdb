@@ -82,6 +82,13 @@ final class ScheduledTasks
                 'cron' => '* * * * *', 'every' => 'Every minute',
                 'overlap' => 10, 'background' => true, 'max_minutes' => 10,
             ],
+            'uzqr' => [
+                'label' => 'UzQR: check payments',
+                'description' => 'Asks UzQR whether the payment codes made in Telegram chats were paid, and tells the chat and the sales chat. New codes are asked every 3 seconds for the whole minute.',
+                'command' => 'uzqr:check', 'parameters' => [], 'manual_parameters' => ['--once' => true], // "Run now": one round, no waiting
+                'cron' => '* * * * *', 'every' => 'Every minute',
+                'overlap' => 5, 'background' => true, 'max_minutes' => 5,
+            ],
             'ai-tests' => [
                 'label' => 'AI employees: run test cases',
                 'description' => 'Runs the test cases queued from AI team → Test cases (real Claude calls; Claude Haiku grades the answers).',

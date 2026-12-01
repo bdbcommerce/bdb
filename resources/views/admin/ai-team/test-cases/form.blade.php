@@ -3,7 +3,7 @@
 @section('heading', $case->exists ? 'Test case — '.$case->name : 'New test case')
 
 @section('content')
-<div class="w-full max-w-3xl space-y-6">
+<div class="w-full space-y-6">
     <a href="{{ route('admin.ai-test-cases.index') }}" class="text-sm text-slate-600 underline">All test cases</a>
 
     <form method="POST" action="{{ $case->exists ? route('admin.ai-test-cases.update', $case) : route('admin.ai-test-cases.store') }}" class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">

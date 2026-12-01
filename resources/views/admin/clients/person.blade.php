@@ -4,7 +4,7 @@
 @section('heading', $p->exists ? 'Person — '.$p->name : 'New person')
 
 @section('content')
-<div class="w-full max-w-3xl space-y-6">
+<div class="w-full space-y-6">
     <a href="{{ $p->client_id ? route('admin.clients.show', $p->client_id) : route('admin.clients.index') }}" class="text-sm text-slate-600 underline">Back</a>
 
     @if ($suggested)

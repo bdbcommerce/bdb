@@ -9,7 +9,7 @@
     // old() can be an array after a crafted request: show the saved value then.
     $val = fn (string $field) => is_string($o = old($field, $product->$field)) ? $o : $product->$field;
 @endphp
-<div class="w-full max-w-3xl space-y-6">
+<div class="w-full space-y-6">
     <a href="{{ route('admin.products.index') }}" class="text-sm text-slate-600 underline">Back to products</a>
 
     <section class="bg-white border border-slate-200 rounded-xl p-5" aria-labelledby="from-1c">

@@ -5,7 +5,7 @@
 @php use App\Models\Order; $user = $order->telegramUser; $company = (array) $order->company; @endphp
 
 @section('content')
-<div class="w-full max-w-3xl space-y-4">
+<div class="w-full space-y-4">
     <div class="flex flex-wrap items-center gap-4 text-sm print:hidden">
         @if ($user)<a href="{{ route('admin.telegram-users.show', $user) }}" class="text-slate-600 underline">Back to the contact</a>@endif
         @if ($order->conversation)<a href="{{ route('admin.chat-conversations.show', $order->conversation) }}" class="text-slate-600 underline">The chat</a>@endif

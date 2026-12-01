@@ -17,6 +17,7 @@ use App\Services\SalesAssistant\LeadDesk;
 use App\Services\SalesAssistant\SalesAssistant;
 use App\Services\SalesAssistant\VoiceReader;
 use App\Services\TelegramNotifier;
+use App\Services\Uzqr\UzqrDesk;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -150,6 +151,12 @@ class TelegramBot
         $user = TelegramUser::fromTelegram(['id' => $chatId] + $from, 'bot');
         // The bot may write to them (experts and the main admin need this: /start once).
         $user->bot_chat_at || $user->forceFill(['bot_chat_at' => now()])->save();
+
+        // "10000 sumga uzqr" from an employee: a UzQR payment code, here in their chat with the bot (not a customer chat).
+        // Before the expert desk: the command is never an expert's answer to a customer's question.
+        if (rescue(fn () => app(UzqrDesk::class)->botMessage($user, $message), false)) {
+            return;
+        }
 
         // An employee who answers the AI's questions: their answer, transfer note or /start (not recorded as a chat).
         if ($user->isExpert() && app(ExpertDesk::class)->message($user, $message)) {
@@ -306,6 +313,8 @@ class TelegramBot
             $part = $update[$key] ?? null;
             if (is_array($part) && is_array($part['chat'] ?? null) && in_array($part['chat']['type'] ?? null, ['group', 'supergroup'], true)) {
                 $this->recorder->groupMessage($part, $edited);
+                // "10000 sumga uzqr" from an employee: a UzQR payment code is posted in the group (also the sales chat).
+                $edited || rescue(fn () => app(UzqrDesk::class)->groupMessage($part));
 
                 return true;
             }

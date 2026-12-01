@@ -12,6 +12,7 @@ use App\Models\TelegramUser;
 use App\Services\Companies\CompanyLookup;
 use App\Services\SalesAssistant\SalesAssistant;
 use App\Services\SalesAssistant\VoiceReader;
+use App\Services\Uzqr\UzqrDesk;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -68,7 +69,9 @@ class TelegramRecorder
 
         $fromOwner = $connection->user_id !== '' && (string) ($message['from']['id'] ?? '') === $connection->user_id;
         // Sent by this bot on behalf of the account (a registration question): not the owner's answer.
-        $role = isset($message['sender_business_bot']) ? 'bot' : ($fromOwner ? 'owner' : 'user');
+        // A UzQR picture or "paid" line the bot posted at the owner's command is the manager's message, not the AI's:
+        // the sales assistant then waits for the manager as after any owner message.
+        $role = isset($message['sender_business_bot']) ? (UzqrDesk::isOwnPost($message) ? 'owner' : 'bot') : ($fromOwner ? 'owner' : 'user');
         // The customer's one conversation (shared with the bot chat); each message keeps the account it came through.
         // An edit goes to the session holding the original (also an older one stored as channel business).
         $conversation = ($edited ? $this->sessionWith((string) $message['chat']['id'], $connection->connection_id, $message['message_id'] ?? null) : null)
@@ -97,6 +100,11 @@ class TelegramRecorder
             $customer->update(['ask_registration' => false] + (in_array($customer->step, [TelegramUser::STEP_NAME, TelegramUser::STEP_PHONE], true) ? ['step' => $customer->isRegistered() ? TelegramUser::STEP_DONE : TelegramUser::STEP_GUEST] : []));
         }
         $this->store($conversation, $message, $role, $edited, $answering, $connection->connection_id);
+
+        // "10000 sumga uzqr" written by the account's owner: a UzQR payment code is posted in this chat.
+        if ($role === 'owner' && ! $edited) {
+            rescue(fn () => app(UzqrDesk::class)->premiumMessage($connection, $message));
+        }
 
         // The sales assistant answers the customer on behalf of the account (not employees; a manager gets
         // `wait_minutes` first in working hours — see SalesAssistant::decision). It also collects the contacts.

@@ -71,7 +71,7 @@ class QaSidebarAndRetickTest extends TestCase
             'admin.vacancies.index' => ['careers'],
             'admin.job-applications.index' => ['careers'],
             'admin.invoice-messages.index' => ['reports'],
-            'admin.invoice-parser.edit' => ['settings'],
+            'admin.invoice-parser.edit' => ['reports'],
         ];
         foreach ($pages as $route => $open) {
             $html = $this->actingAs($admin)->get(route($route))->assertOk()->getContent();
