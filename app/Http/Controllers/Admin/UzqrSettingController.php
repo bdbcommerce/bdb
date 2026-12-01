@@ -29,6 +29,12 @@ class UzqrSettingController extends Controller
 
     public function update(Request $request)
     {
+        // A detail set in .env is locked: whatever is posted for it (an old tab, a hand-made request) is not even checked.
+        foreach (['base_url' => 'base_url', 'inn' => 'inn', 'fiscal_module' => 'fiscal_module', 'key' => 'api_key'] as $name => $field) {
+            if (UzqrSetting::fromEnv($name)) {
+                $request->offsetUnset($field);
+            }
+        }
         $data = $request->validate([
             'enabled' => ['boolean'],
             'base_url' => ['nullable', 'string', 'max:200', fn (string $attribute, mixed $value, \Closure $fail) => UzqrClient::validUrl($value) || $fail('The address must be https:// and a public host name (not an IP address or an internal name), with no "?" part, e.g. https://api.example.uz')],

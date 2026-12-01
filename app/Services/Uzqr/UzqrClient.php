@@ -11,8 +11,8 @@ use Throwable;
 /**
  * UzQR POS API (.claude/docs "ТИ UzQR API POS 1.1"): dynamic QR invoices, their status, cancel, the fiscal receipt
  * link. Every request carries `Auth: INN:sha1(timestamp + API key):timestamp`; HTTPS only, 20 s, no redirects.
- * Settings: Settings → UzQR (`UzqrSetting`, the key encrypted); what is empty there comes from .env (UZQR_BASE_URL,
- * UZQR_INN, UZQR_API_KEY, UZQR_FISCAL_MODULE).
+ * Settings: Settings → UzQR (`UzqrSetting`, the key encrypted); a value set in .env (UZQR_BASE_URL, UZQR_INN,
+ * UZQR_API_KEY, UZQR_FISCAL_MODULE) wins over the saved one and is locked in the form.
  */
 class UzqrClient
 {
