@@ -50,7 +50,7 @@ class UzqrClient
         return array_keys(array_filter([
             'the switch "UzQR payment codes are switched on"' => ! $this->settings->enabled,
             'the UzQR API address (an https address)' => ! self::validUrl($url),
-            'the company INN' => ! preg_match('/^\d{9,14}\z/', $this->credential('inn')),
+            'the company INN' => ! preg_match('/^(\d{9}|\d{14})\z/', $this->credential('inn')),
             'the API key' => blank($this->credential('key')),
             'the fiscal module number (14 characters)' => ! preg_match('/^[A-Za-z0-9]{14}\z/', $this->credential('fiscal_module')),
         ]));

@@ -67,7 +67,7 @@ class UzqrSetting extends Model
 
     public function iconPercent(): int
     {
-        return max(10, min(25, (int) ($this->icon_percent ?: 20)));
+        return max(10, min(22, (int) ($this->icon_percent ?: 20)));
     }
 
     public function scale(): int

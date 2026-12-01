@@ -50,7 +50,7 @@ class UzqrInvoiceController extends Controller
     {
         $problem = $desk->cancel($uzqrInvoice);
 
-        return $problem === null ? back()->with('success', 'The invoice was cancelled.') : back()->withErrors(['uzqr' => $problem]);
+        return $problem === null ? back()->with('success', 'The payment code was cancelled.') : back()->withErrors(['uzqr' => $problem]);
     }
 
     public function receipt(Request $request, UzqrInvoice $uzqrInvoice, UzqrDesk $desk)

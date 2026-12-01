@@ -43,6 +43,14 @@ class UzqrSettingsQaTest extends TestCase
         return collect($m)->filter(fn ($x) => str_contains($x[2], 'checked'))->map(fn ($x) => $x[1])->values()->all();
     }
 
+    /** Fields with a validation error in the session (read without the framework assertion, so the next page still shows them). @return list<string> */
+    private function errorKeys(): array
+    {
+        $errors = session('errors');
+
+        return is_array($errors) ? array_keys($errors['default']['messages'] ?? []) : ($errors ? $errors->getBag('default')->keys() : []);
+    }
+
     private function png(int $w, int $h, ?callable $draw = null): string
     {
         $im = imagecreatetruecolor($w, $h);
@@ -108,11 +116,12 @@ class UzqrSettingsQaTest extends TestCase
         $admin = $this->admin();
         $this->save($admin, ['enabled' => 0, 'icons_enabled' => 0, 'base_url' => 'http://not-https.example.uz', 'inn' => '301234567', 'fiscal_module' => 'AB123456789012',
             'comment' => 'Рахмат! Toʻlov uchun', 'api_key' => 'typed-secret-key-9', 'icon_percent' => 15, 'scale' => 7, 'margin' => 6, 'min_amount' => 5000, 'daily_limit' => 40])
-            ->assertSessionHasErrors('base_url')->assertRedirect(route('admin.uzqr-settings.edit'));
+            ->assertRedirect(route('admin.uzqr-settings.edit'));
+        $this->assertContains('base_url', $this->errorKeys());
 
         $html = $this->actingAs($admin)->get(route('admin.uzqr-settings.edit'))->assertOk()->getContent();
-        $this->assertStringContainsString('role="alert"', $html);
         $this->assertStringContainsString('value="http://not-https.example.uz"', $html);
+        $this->assertStringContainsString('role="alert"', $html);
         $this->assertStringContainsString('value="301234567"', $html);
         $this->assertStringContainsString('value="AB123456789012"', $html);
         $this->assertStringContainsString('Рахмат! Toʻlov uchun</textarea>', $html);
@@ -148,7 +157,8 @@ class UzqrSettingsQaTest extends TestCase
         $this->save($admin, ['builtin_icons' => ['barcode', 'label']])->assertSessionHasNoErrors();
 
         // The admin unticks both and makes a mistake elsewhere: the form must come back as it was sent.
-        $this->save($admin, ['scale' => 99])->assertSessionHasErrors('scale');
+        $this->save($admin, ['scale' => 99]);
+        $this->assertContains('scale', $this->errorKeys());
         $html = $this->actingAs($admin)->get(route('admin.uzqr-settings.edit'))->getContent();
         $this->assertSame([], $this->ticked($html, 'builtin_icons[]'), 'the page shows the saved icons again instead of what was sent');
     }
@@ -170,7 +180,8 @@ class UzqrSettingsQaTest extends TestCase
         $this->assertSame([(string) $icon->id], $this->ticked($page(), 'active_icons[]'));
 
         // Unticked together with a mistake: nothing is saved, but the form shows what was sent.
-        $this->save($admin, ['margin' => 0])->assertSessionHasErrors('margin');
+        $this->save($admin, ['margin' => 0]);
+        $this->assertContains('margin', $this->errorKeys());
         $this->assertTrue($icon->refresh()->is_active);
         $this->assertSame([], $this->ticked($page(), 'active_icons[]'), 'the "Use" tick ignores the old input');
     }
@@ -268,9 +279,10 @@ class UzqrSettingsQaTest extends TestCase
         $all = UzqrIcon::pluck('id')->all();
 
         // Two more: the first fits (30), the second is refused with a message; the others keep their ticks.
-        $long = str_repeat('Этикетка-', 20).'<b>"x"</b>';
+        $long = str_repeat('Этикетка-', 20).'<b>"x"<b>';
         $this->save($admin, ['active_icons' => $all, 'new_icons' => [$this->upload($long.'.png', $this->png(64, 64)), UploadedFile::fake()->image('over.png', 64, 64)]])
-            ->assertSessionHasErrors('new_icons');
+            ->assertRedirect(route('admin.uzqr-settings.edit'));
+        $this->assertContains('new_icons', $this->errorKeys());
         $this->assertSame(UzqrIcon::MAX, UzqrIcon::count());
         $this->assertSame(UzqrIcon::MAX, UzqrIcon::where('is_active', true)->count());
 
@@ -280,7 +292,7 @@ class UzqrSettingsQaTest extends TestCase
         $this->assertStringNotContainsString('<', $new->name);
 
         $html = $this->actingAs($admin)->get(route('admin.uzqr-settings.edit'))->assertOk()->getContent();
-        $this->assertStringContainsString('pictures were not added', html_entity_decode($html) === '' ? '' : str_replace('picture was', 'pictures were', $html));
+        $this->assertStringContainsString('1 picture was not added', $html);
         $this->assertStringContainsString('<span class="max-w-full truncate" title="'.e($new->name).'">', $html); // a long name cannot widen the card
         $this->assertCount(UzqrIcon::MAX, $this->ticked($html, 'active_icons[]'));
 
@@ -320,7 +332,7 @@ class UzqrSettingsQaTest extends TestCase
             $this->assertSame($size, imagesy($im));
 
             // The white plate: its ring (just outside the icon box) has no dark dot, on all four sides, symmetrically.
-            $box = (int) round($size * 0.20);
+            $box = (int) round(($size - 2 * 10 * 4) * 0.20); // 20 % of the code without its border (dot 10 × border 4)
             $edge = intdiv($box, 2) + (int) round($box * 0.04);
             for ($i = -$edge; $i <= $edge; $i += 2) {
                 foreach ([[$mid + $i, $mid - $edge], [$mid + $i, $mid + $edge], [$mid - $edge, $mid + $i], [$mid + $edge, $mid + $i]] as [$x, $y]) {
@@ -361,7 +373,7 @@ class UzqrSettingsQaTest extends TestCase
         $admin = $this->admin();
         $reader = fn (string $png) => (string) (new QRCode(new QROptions(['readerUseImagickIfAvailable' => false])))->readFromBlob($png);
 
-        foreach ([['icons_enabled' => 1, 'builtin_icons' => ['printer'], 'icon_percent' => 25, 'scale' => 5, 'margin' => 2], ['icons_enabled' => 0, 'scale' => 16, 'margin' => 8],
+        foreach ([['icons_enabled' => 1, 'builtin_icons' => ['printer'], 'icon_percent' => 22, 'scale' => 5, 'margin' => 2], ['icons_enabled' => 0, 'scale' => 16, 'margin' => 8],
             ['icons_enabled' => 1, 'scale' => 6, 'margin' => 3]] as $look) { // the last: icons on, none ticked
             $this->save($admin, $look)->assertSessionHasNoErrors();
             $response = $this->actingAs($admin)->get(route('admin.uzqr-settings.preview'))->assertOk()->assertHeader('Content-Type', 'image/png');
@@ -389,7 +401,7 @@ class UzqrSettingsQaTest extends TestCase
         foreach (UzqrInvoice::STATUSES as $label) {
             $this->assertStringContainsString($label, $html);
         }
-        $this->assertStringContainsString('10 000.50 so&#039;m', $html);
+        $this->assertStringContainsString("10 000.50 so'm", $html);
         $this->assertStringNotContainsString('<b>O', $html); // names are escaped
         $this->assertStringContainsString('Check now', $html);
         $this->assertStringContainsString('for="receipt-', $html);
@@ -401,7 +413,8 @@ class UzqrSettingsQaTest extends TestCase
 
         // A wrong receipt link comes back with the error shown.
         $invoice = UzqrInvoice::where('status', 'paid')->sole();
-        $this->actingAs($admin)->from(route('admin.uzqr.index'))->put(route('admin.uzqr.receipt', $invoice), ['receipt_url' => 'http://ofd.example.uz/x'])->assertSessionHasErrors('receipt_url');
+        $this->actingAs($admin)->from(route('admin.uzqr.index'))->put(route('admin.uzqr.receipt', $invoice), ['receipt_url' => 'http://ofd.example.uz/x']);
+        $this->assertContains('receipt_url', $this->errorKeys());
         $this->actingAs($admin)->get(route('admin.uzqr.index'))->assertSee('The receipt link must start with https://');
     }
 

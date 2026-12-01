@@ -9,7 +9,10 @@
     $hint = 'text-xs text-slate-400 mt-1';
     $check = 'size-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400';
     $env = fn (string $name) => filled(config('services.uzqr.'.$name));
-    $builtin = old('builtin_icons', $settings->builtinIcons());
+    // After a validation error the form comes back as it was sent: a box nobody ticked sends nothing.
+    $sent = session()->hasOldInput();
+    $builtin = $sent ? (array) old('builtin_icons', []) : $settings->builtinIcons();
+    $oldIds = fn (string $field) => array_map('strval', array_filter((array) old($field, []), 'is_scalar'));
     $source = $settings->keySource();
 @endphp
 
@@ -53,7 +56,7 @@
                 </div>
                 <div>
                     <label for="inn" class="block text-sm font-medium text-slate-700 mb-1">Company INN</label>
-                    <input type="text" id="inn" name="inn" value="{{ old('inn', $settings->inn) }}" maxlength="14" inputmode="numeric" placeholder="{{ $env('inn') ? config('services.uzqr.inn').' (.env)' : '9 digits' }}" class="{{ $input }} font-mono">
+                    <input type="text" id="inn" name="inn" value="{{ old('inn', $settings->inn) }}" maxlength="14" inputmode="numeric" placeholder="{{ $env('inn') ? config('services.uzqr.inn').' (.env)' : '9 digits (PINFL: 14)' }}" class="{{ $input }} font-mono">
                 </div>
                 <div>
                     <label for="fiscal_module" class="block text-sm font-medium text-slate-700 mb-1">Fiscal module number</label>
@@ -97,8 +100,8 @@
                             <div class="flex flex-col items-center gap-2 border border-slate-200 rounded-lg p-3 text-xs text-slate-700">
                                 <img src="{{ route('admin.uzqr-settings.icon', $icon->id) }}" alt="" width="64" height="64" loading="lazy" class="size-16 object-contain">
                                 <span class="max-w-full truncate" title="{{ $icon->name }}">{{ $icon->name }}</span>
-                                <label class="inline-flex items-center gap-2"><input type="checkbox" name="active_icons[]" value="{{ $icon->id }}" @checked($icon->is_active) class="{{ $check }}"> Use</label>
-                                <label class="inline-flex items-center gap-2 text-slate-500"><input type="checkbox" name="remove_icons[]" value="{{ $icon->id }}" class="{{ $check }}"> Delete</label>
+                                <label class="inline-flex items-center gap-2"><input type="checkbox" name="active_icons[]" value="{{ $icon->id }}" aria-label="Use {{ $icon->name }}" @checked($sent ? in_array((string) $icon->id, $oldIds('active_icons'), true) : $icon->is_active) class="{{ $check }}"> Use</label>
+                                <label class="inline-flex items-center gap-2 text-slate-500"><input type="checkbox" name="remove_icons[]" value="{{ $icon->id }}" aria-label="Delete {{ $icon->name }}" @checked($sent && in_array((string) $icon->id, $oldIds('remove_icons'), true)) class="{{ $check }}"> Delete</label>
                             </div>
                         @endforeach
                     </div>
@@ -114,8 +117,8 @@
             <div class="grid gap-4 sm:grid-cols-3">
                 <div>
                     <label for="icon_percent" class="block text-sm font-medium text-slate-700 mb-1">Icon size, % of the width</label>
-                    <input type="number" id="icon_percent" name="icon_percent" min="10" max="25" required value="{{ old('icon_percent', $settings->iconPercent()) }}" class="{{ $input }}">
-                    <p class="{{ $hint }}">10–25. A bigger icon is harder to scan.</p>
+                    <input type="number" id="icon_percent" name="icon_percent" min="10" max="22" required value="{{ old('icon_percent', $settings->iconPercent()) }}" class="{{ $input }}">
+                    <p class="{{ $hint }}">10–22, of the code without its border. A bigger icon is harder to scan.</p>
                 </div>
                 <div>
                     <label for="scale" class="block text-sm font-medium text-slate-700 mb-1">Picture size (dot size, pixels)</label>
@@ -129,7 +132,7 @@
                 </div>
             </div>
             <div class="flex flex-wrap items-start gap-4">
-                <img src="{{ route('admin.uzqr-settings.preview') }}?v={{ $settings->updated_at?->timestamp }}" alt="Sample QR code with the saved settings" width="220" height="220" class="size-56 border border-slate-200 rounded-lg">
+                <img src="{{ route('admin.uzqr-settings.preview') }}?v={{ $settings->updated_at?->timestamp }}" alt="Sample QR code with the saved settings" width="224" height="224" class="size-56 border border-slate-200 rounded-lg">
                 <p class="text-xs text-slate-500 max-w-sm">A sample with the <b>saved</b> settings — save first to see a change; reload for another icon. It is not a payment code. Before using a new icon, scan a real code once with a banking app.</p>
             </div>
         </div>

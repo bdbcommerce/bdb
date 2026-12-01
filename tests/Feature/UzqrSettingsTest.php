@@ -113,7 +113,7 @@ class UzqrSettingsTest extends TestCase
             $mid = intdiv(imagesx($im), 2);
             $dark = 0;
             // Black QR dots fill about half of any area; inside the white plate's edge there are none.
-            $box = (int) round(imagesx($im) * 0.20);
+            $box = (int) round((imagesx($im) - 2 * 10 * 4) * 0.20); // 20 % of the code without its border
             $edge = intdiv($box, 2) + (int) round($box * 0.04);
             for ($i = -$edge; $i <= $edge; $i += 2) {
                 foreach ([[$mid + $i, $mid - $edge], [$mid + $i, $mid + $edge], [$mid - $edge, $mid + $i], [$mid + $edge, $mid + $i]] as [$x, $y]) {

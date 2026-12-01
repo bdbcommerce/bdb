@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\AdminMiddleware;
+use App\Models\InvoiceMessage;
 use App\Models\InvoiceParserSetting;
 use App\Models\TelegramChat;
+use App\Models\TelegramUser;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -118,7 +121,7 @@ class SecurityTelegramGroupInvoicesTest extends TestCase
         $this->assertSame('111', InvoiceParserSetting::current()->source_from_ids);
 
         $route = app('router')->getRoutes()->getByName('admin.telegram-groups.invoices');
-        $this->assertContains(\App\Http\Middleware\AdminMiddleware::class, app('router')->gatherRouteMiddleware($route));
+        $this->assertContains(AdminMiddleware::class, app('router')->gatherRouteMiddleware($route));
         $this->assertContains('web', $route->gatherMiddleware());
         $this->assertSame(['PUT'], $route->methods());
     }
@@ -127,9 +130,9 @@ class SecurityTelegramGroupInvoicesTest extends TestCase
     public function test_names_are_escaped(): void
     {
         $x = '"><img src=x onerror=alert(1)>\'}};alert(2)//';
-        \App\Models\InvoiceMessage::create(['chat_id' => '-1001', 'message_id' => 1, 'file_id' => 'f1', 'sender' => $x, 'sender_id' => '222', 'status' => 'done']);
-        \App\Models\TelegramUser::create(['telegram_id' => '333', 'name' => $x, 'profile_name' => $x, 'locale' => 'ru']);
-        \App\Models\InvoiceMessage::create(['chat_id' => '-1001', 'message_id' => 2, 'file_id' => 'f2', 'sender' => 'n', 'sender_id' => '333', 'status' => 'done']);
+        InvoiceMessage::create(['chat_id' => '-1001', 'message_id' => 1, 'file_id' => 'f1', 'sender' => $x, 'sender_id' => '222', 'status' => 'done']);
+        TelegramUser::create(['telegram_id' => '333', 'name' => $x, 'profile_name' => $x, 'locale' => 'ru']);
+        InvoiceMessage::create(['chat_id' => '-1001', 'message_id' => 2, 'file_id' => 'f2', 'sender' => 'n', 'sender_id' => '333', 'status' => 'done']);
         TelegramChat::where('chat_id', '-1003')->update(['title' => $x]);
 
         $html = $this->actingAs($this->admin)->get(route('admin.telegram-groups.show', $this->group))->assertOk()->getContent();

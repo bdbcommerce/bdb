@@ -10,6 +10,7 @@ use App\Services\Uzqr\UzqrQr;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /** Settings → UzQR: the connection and its key, the comment under the code, the icons for the centre of the QR, its look, limits. */
 class UzqrSettingController extends Controller
@@ -28,7 +29,7 @@ class UzqrSettingController extends Controller
         $data = $request->validate([
             'enabled' => ['boolean'],
             'base_url' => ['nullable', 'string', 'max:200', fn (string $attribute, mixed $value, \Closure $fail) => UzqrClient::validUrl($value) || $fail('The address must be https:// and a public host name (not an IP address or an internal name), with no "?" part, e.g. https://api.example.uz')],
-            'inn' => ['nullable', 'string', 'regex:/^\d{9,14}\z/'],
+            'inn' => ['nullable', 'string', 'regex:/^(\d{9}|\d{14})\z/'],
             'api_key' => ['nullable', 'string', 'min:8', 'max:500', 'regex:/^[\x21-\x7E]+\z/'],
             'remove_key' => ['boolean'],
             'fiscal_module' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{14}\z/'],
@@ -42,11 +43,11 @@ class UzqrSettingController extends Controller
             'remove_icons.*' => ['integer'],
             'new_icons' => ['nullable', 'array', 'max:10'],
             'new_icons.*' => ['file', 'max:1024', 'mimes:png,jpg,jpeg,webp', 'dimensions:min_width=16,min_height=16,max_width=4000,max_height=4000'],
-            'icon_percent' => ['required', 'integer', 'min:10', 'max:25'],
+            'icon_percent' => ['required', 'integer', 'min:10', 'max:22'],
             'scale' => ['required', 'integer', 'min:5', 'max:16'],
             'margin' => ['required', 'integer', 'min:2', 'max:8'],
             'min_amount' => ['nullable', 'numeric', 'min:1', 'max:999999999999'],
-            'max_amount' => ['nullable', 'numeric', 'min:1', 'max:999999999999', 'gte:min_amount'],
+            'max_amount' => ['nullable', 'numeric', 'min:1', 'max:999999999999', Rule::when(filled($request->input('min_amount')), 'gte:min_amount')], // alone it is compared with nothing
             'daily_limit' => ['nullable', 'integer', 'min:1', 'max:100000'],
         ], [
             'inn.regex' => 'The INN is 9 digits (a PINFL is 14).',

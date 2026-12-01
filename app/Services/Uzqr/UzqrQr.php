@@ -14,7 +14,7 @@ use Throwable;
 /**
  * The QR picture of a UzQR payment code: black on white, and — when icons are on (Settings → UzQR) — one of the
  * chosen icons, picked at random, on a white plate in the centre. With an icon the code is drawn with the highest
- * error correction (H, about 30 % may be covered); the icon takes at most a quarter of the width.
+ * error correction (H, about 30 % may be covered); the icon takes at most 22 % of the code's width.
  */
 class UzqrQr
 {
@@ -46,7 +46,7 @@ class UzqrQr
                 return null;
             }
 
-            return $icon !== null ? ($this->withIcon($png, $icon, $settings->iconPercent()) ?? $png) : $png;
+            return $icon !== null ? ($this->withIcon($png, $icon, $settings->iconPercent(), $settings->scale() * $settings->margin()) ?? $png) : $png;
         } catch (Throwable $e) {
             Log::warning('UzQR: the QR picture could not be drawn', ['error' => $e->getMessage()]);
 
@@ -73,7 +73,8 @@ class UzqrQr
         return null;
     }
 
-    private function withIcon(string $qr, string $icon, int $percent): ?string
+    /** @param  int  $border  the white border around the code, pixels: the icon's share is of the code, not of the border */
+    private function withIcon(string $qr, string $icon, int $percent, int $border = 0): ?string
     {
         $image = @imagecreatefromstring($qr);
         $logo = @imagecreatefromstring($icon);
@@ -81,7 +82,7 @@ class UzqrQr
             return null;
         }
         $size = imagesx($image);
-        $box = (int) round($size * $percent / 100);
+        $box = (int) round(max(1, $size - 2 * $border) * $percent / 100);
         $plate = $box + (int) round($box * 0.16); // white edge around the icon
         $at = intdiv($size - $plate, 2);
         imagefilledrectangle($image, $at, $at, $at + $plate, $at + $plate, imagecolorallocate($image, 255, 255, 255));

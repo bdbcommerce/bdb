@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\AdminMiddleware;
 use App\Models\SalesAssistantSetting;
 use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramUser;
@@ -334,7 +335,7 @@ class SecurityUzqrTest extends TestCase
             $route = app('router')->getRoutes()->getByName($name);
             $middleware = $route->gatherMiddleware();
             $this->assertContains('web', $middleware, $name);
-            $this->assertNotEmpty(array_intersect(['admin', \App\Http\Middleware\AdminMiddleware::class], $middleware), $name);
+            $this->assertNotEmpty(array_intersect(['admin', AdminMiddleware::class], $middleware), $name);
             if ($name !== 'admin.uzqr.index') {
                 $this->assertNotEmpty(array_filter($middleware, fn ($m) => is_string($m) && str_starts_with($m, 'throttle:')), $name);
                 $this->assertNotContains('GET', $route->methods(), $name);
