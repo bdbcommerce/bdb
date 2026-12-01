@@ -226,6 +226,37 @@
             </div>
         </form>
 
+        @if ($user->isEmployeeContact())
+            {{-- Employees: the duties an admin writes, and — apart from them — what the AI concluded from their conversations. --}}
+            <section id="employee" class="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm scroll-mt-4" aria-labelledby="employee-h">
+                <h2 id="employee-h" class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Role and responsibilities</h2>
+                <form method="POST" action="{{ route('admin.telegram-users.responsibilities', $user) }}" class="space-y-2">
+                    @csrf @method('PUT')
+                    <label for="responsibilities" class="block text-xs font-medium text-slate-600">{{ $user->employee_role ? 'Role: '.$user->employee_role.'. ' : '' }}What this person is responsible for</label>
+                    <textarea id="responsibilities" name="responsibilities" rows="6" maxlength="4000" placeholder="E.g. answers dealers within 15 minutes in working hours; gives prices from the price list only; passes service questions to the service department…"
+                              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400">{{ old('responsibilities', $user->responsibilities) }}</textarea>
+                    @error('responsibilities')<p class="text-xs text-red-700" role="alert">{{ $message }}</p>@enderror
+                    <p class="text-xs text-slate-400">Written by you. The AI compares the employee's work with this text and never changes it.</p>
+                    <button type="submit" class="border border-slate-300 bg-white text-slate-700 text-sm font-medium rounded-lg px-4 py-2 hover:bg-slate-50">Save responsibilities</button>
+                </form>
+
+                <div class="border-t border-slate-100 pt-3 space-y-2">
+                    <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wide">AI conclusions from conversations with clients</h3>
+                    @if (filled($user->ai_conclusions))
+                        <div class="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-slate-800 whitespace-pre-line break-words">{{ $user->ai_conclusions }}</div>
+                        <p class="text-xs text-slate-400">Written by the AI {{ \Illuminate\Support\Carbon::parse($user->ai_conclusions_at)->setTimezone('Asia/Tashkent')->format('d.m.Y H:i') }}@if($user->ai_conclusions_basis) from {{ $user->ai_conclusions_basis }}@endif. It can be wrong: check it against the chats.</p>
+                    @else
+                        <p class="text-slate-600">Nothing yet. The AI reads the chats of the Premium account this person owns and the groups they write in (last {{ \App\Services\SalesAssistant\EmployeeReview::DAYS }} days). Sender names, phone numbers, e-mails, @usernames and long numbers are hidden before the text goes to the AI; a name someone typed inside a message stays.</p>
+                    @endif
+                    @error('conclusions')<p class="text-xs rounded-lg border border-slate-300 text-slate-800 px-3 py-2" role="alert">{{ $message }}</p>@enderror
+                    <form method="POST" action="{{ route('admin.telegram-users.conclusions', $user) }}" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'The AI is reading… (up to a minute)';">
+                        @csrf
+                        <button type="submit" class="bg-slate-900 text-white text-sm font-medium rounded-lg px-4 py-2 hover:bg-slate-700 disabled:opacity-60">{{ filled($user->ai_conclusions) ? 'Update conclusions' : 'Write conclusions' }}</button>
+                    </form>
+                </div>
+            </section>
+        @endif
+
         @php $portrait = \App\Models\ClientPerson::current($user); @endphp
         <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-sm" aria-labelledby="portrait-h">
             <h2 id="portrait-h" class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Client portrait</h2>

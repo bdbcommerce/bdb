@@ -15,6 +15,7 @@ use App\Services\Invoices\InvoiceParser;
 use App\Services\SalesAssistant\ExpertDesk;
 use App\Services\SalesAssistant\LeadDesk;
 use App\Services\SalesAssistant\SalesAssistant;
+use App\Services\SalesAssistant\VoiceReader;
 use App\Services\TelegramNotifier;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -172,8 +173,12 @@ class TelegramBot
                 'message_id' => $messageId,
                 'at' => date('c', is_numeric($message['date'] ?? null) ? (int) $message['date'] : time()),
             ], awaitsReply: false);
+            // Every voice goes to the sales chat, as always: the assistant may stay silent (off hours, an unknown
+            // beginning, a failed turn), and then a manager must still hear it. With TELEGRAM_VOICE_MODE=transcribe
+            // a voice note is also read, so the assistant answers its text like a typed message.
             if (is_array($message['voice'] ?? null) || is_array($message['audio'] ?? null)) {
                 $this->forwardVoice($user, $message);
+                app(VoiceReader::class)->read($conversation, $user, $message);
             }
             if (RateLimiter::attempt("telegram-chat:{$chatId}", 15, fn () => true, 60)) {
                 app(SalesAssistant::class)->botMessage($user, $conversation->refresh(), $message);
@@ -197,8 +202,9 @@ class TelegramBot
         $this->messageId = $messageId;
 
         // Voice messages and audio files go to staff: forwarded to the sales chat, the bot stays silent
-        // (any mode, any step). TELEGRAM_VOICE_MODE=transcribe brings back Groq transcription + AI answer.
-        if ((is_array($message['voice'] ?? null) || is_array($message['audio'] ?? null)) && config('services.telegram.voice') !== 'transcribe') {
+        // (any mode, any step). TELEGRAM_VOICE_MODE=transcribe: the bot transcribes and answers instead — only
+        // where it answers at all (replies on); in record-only mode the voice still goes to staff.
+        if ((is_array($message['voice'] ?? null) || is_array($message['audio'] ?? null)) && (config('services.telegram.voice') !== 'transcribe' || ! $replies)) {
             $this->forwardVoice($user, $message);
 
             return;

@@ -14,6 +14,22 @@
 
 <div class="grid gap-4 lg:grid-cols-3">
     <div class="space-y-4 lg:col-span-2">
+        {{-- Whose group it is. --}}
+        <section class="{{ $card }} p-5">
+            <h2 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Group type</h2>
+            <form method="POST" action="{{ route('admin.telegram-groups.kind', $group) }}" class="flex flex-wrap items-center gap-2">
+                @csrf @method('PUT')
+                <label for="group-type" class="sr-only">Group type</label>
+                <select id="group-type" name="group_type" class="min-w-0 flex-1 sm:flex-none sm:w-64 border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+                    <option value="">Not assigned</option>
+                    @foreach(\App\Models\TelegramChat::KINDS as $key => $label)<option value="{{ $key }}" @selected($group->group_type === $key)>{{ $label }}</option>@endforeach
+                </select>
+                <button class="{{ $dark }}">Save</button>
+            </form>
+            <p class="text-xs text-slate-400 mt-3">A client's group, a partner's (dealer's) group, or one of our own (staff) groups. Voice notes are transcribed only in a group that has a type.</p>
+            @error('group_type')<p class="text-xs text-slate-800 mt-2" role="alert">{{ $message }}</p>@enderror
+        </section>
+
         {{-- What the group is used for. --}}
         <section class="{{ $card }} p-5">
             <h2 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Used for</h2>

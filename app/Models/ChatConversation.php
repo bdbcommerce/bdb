@@ -432,6 +432,36 @@ class ChatConversation extends Model
         return false;
     }
 
+    /**
+     * The text of a customer's voice message read for the sales assistant (VoiceReader): stored on the recorded
+     * entry of that chat (bot, or a Premium account's connection) as `content` + `transcribed`. Unlike setTranscript
+     * it is not a bot step (`aside`): it is a customer message the assistant answers.
+     */
+    public function setVoiceText(int $messageId, string $text, string $via = 'bot', ?string $connection = null, string $role = 'user'): bool
+    {
+        $messages = $this->freshMessages();
+        for ($i = count($messages) - 1; $i >= 0; $i--) {
+            $m = $messages[$i];
+            // $role: user = a customer (bot or Premium chat), member = someone in a group.
+            if (is_array($m) && ($m['message_id'] ?? null) === $messageId && ($m['role'] ?? null) === $role && isset($m['type']) && empty($m['deleted'])
+                && $this->viaOf($m) === $via && ($via !== 'assistant' || $connection === null || ($m['connection'] ?? $this->business_connection_id) === $connection)) {
+                $messages[$i] = ['content' => $text, 'transcribed' => true] + $m;
+                $this->messages = $messages;
+                // A turn that ran while the voice was being read counted it as seen without its text: it is new again.
+                $state = static::whereKey($this->getKey())->value('sales_state');
+                $state = is_array($state) ? $state : (is_string($state) ? (json_decode($state, true) ?: []) : []);
+                if (is_numeric($state['handled'] ?? null) && (int) $state['handled'] > $i) {
+                    $this->sales_state = ['handled' => $i] + $state;
+                }
+                $this->save();
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Messages as stored now: another webhook may have added some while the AI was answering. */
     private function freshMessages(): array
     {

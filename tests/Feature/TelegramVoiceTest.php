@@ -255,7 +255,7 @@ class TelegramVoiceTest extends TestCase
         $this->actingAs($admin)->get(route('admin.ai-models.index'))->assertOk()->assertSee('Telegram voice messages:')->assertSee('GROQ_API_KEY in .env')->assertDontSee('gsk_test_key_123');
 
         config(['services.groq.key' => null]);
-        $this->get(route('admin.ai-models.index'))->assertOk()->assertSee('Until then voice messages are only saved in the chat.');
+        $this->get(route('admin.ai-models.index'))->assertOk()->assertSee('otherwise only saved in the chat.');
     }
 
     /** A minimal Ogg Opus file whose last page says it is $seconds long. */

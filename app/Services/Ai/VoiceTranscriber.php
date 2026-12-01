@@ -83,9 +83,18 @@ class VoiceTranscriber
             return null;
         }
         // Walk the pages from the start: each must follow the previous one exactly, up to the end of the file.
+        // One stream only: a file of several streams chained together (each with its own serial number, a new
+        // "beginning of stream" page or a position that starts over) would be measured as its longest part.
+        // The position in the last page is a number the sender writes, so the audio packets are counted too
+        // (every Opus packet starts with a byte saying how many frames of what length it holds): the longer of the
+        // two is the length. A file of one-byte packets cannot claim to be five seconds.
         $length = strlen($audio);
         $pos = 0;
         $granule = 0;
+        $serial = substr($audio, 14, 4);
+        $packets = 0;      // packets begun so far (the first two are the OpusHead and OpusTags headers)
+        $newPacket = true; // the next segment starts a packet
+        $audioMs = 0.0;
         while ($pos < $length) {
             if (substr($audio, $pos, 4) !== 'OggS' || $pos + 27 > $length) {
                 return null;
@@ -96,14 +105,48 @@ class VoiceTranscriber
             }
             $body = array_sum(array_map('ord', str_split(substr($audio, $pos + 27, $segments)) ?: []));
             $page = unpack('P', substr($audio, $pos + 6, 8))[1];
+            if (substr($audio, $pos + 14, 4) !== $serial
+                || ($pos > 0 && ((ord($audio[$pos + 5]) & 0x02) || substr($audio, $pos + 27 + $segments, 8) === 'OpusHead'))
+                || ($page > 0 && $page < $granule)) {
+                return null;
+            }
             if ($page > 0) {
-                $granule = max($granule, $page);
+                $granule = $page;
+            }
+            $at = $pos + 27 + $segments;
+            for ($i = 0; $i < $segments; $i++) {
+                $lace = ord($audio[$pos + 27 + $i]);
+                if ($newPacket && $lace > 0 && $at < $length && ++$packets > 2) {
+                    $toc = ord($audio[$at]);
+                    $config = $toc >> 3;
+                    $frameMs = $config < 12 ? [10, 20, 40, 60][$config % 4] : ($config < 16 ? [10, 20][$config % 2] : [2.5, 5, 10, 20][$config % 4]);
+                    $frames = match ($toc & 3) {
+                        0 => 1,
+                        1, 2 => 2,
+                        default => $lace > 1 && $at + 1 < $length ? max(1, ord($audio[$at + 1]) & 0x3F) : 1,
+                    };
+                    $audioMs += $frameMs * $frames;
+                }
+                $newPacket = $lace < 255;
+                $at += $lace;
             }
             $pos += 27 + $segments + $body;
         }
 
-        return $pos === $length && $granule > 0 ? $granule / 48000 : null;
+        return $pos === $length && $granule > 0 ? max($granule / 48000, $audioMs / 1000) : null;
     }
+
+    /**
+     * Is the file no bigger than speech of that length can be? The length in an Ogg file is a number its sender
+     * writes; a file far larger than MAX_BYTES_PER_SECOND × length holds more audio than it states.
+     */
+    public static function plausibleSize(string $audio, float $seconds): bool
+    {
+        return strlen($audio) <= (int) ceil($seconds * self::MAX_BYTES_PER_SECOND) + 16 * 1024;
+    }
+
+    /** Telegram voice is 2–4 KB a second; 12 KB (96 kbit/s) is far above any voice note. */
+    public const MAX_BYTES_PER_SECOND = 12000;
 
     public function available(): bool
     {
@@ -165,7 +208,7 @@ class VoiceTranscriber
      * transcribe() for a Telegram voice message, kept in `voice_transcriptions`: the Telegram file ID with the
      * text that came back (or why none did).
      *
-     * @param  array{file_id?: mixed, file_unique_id?: mixed, telegram_id?: mixed, message_id?: mixed, source?: string}  $voice
+     * @param  array{file_id?: mixed, file_unique_id?: mixed, chat_id?: mixed, telegram_id?: mixed, message_id?: mixed, source?: string}  $voice  telegram_id = who sent it (from)
      * @return array{text: string|null, seconds: float|null}|null
      */
     public function transcribeVoice(array $voice, string $audio, string $filename = 'voice.ogg'): ?array
@@ -179,6 +222,8 @@ class VoiceTranscriber
                 VoiceTranscription::create([
                     'file_id' => mb_substr($voice['file_id'], 0, 255),
                     'file_unique_id' => $short($voice['file_unique_id'] ?? null, 64),
+                    // The chat it was sent in (a group has its own ID); a private chat is the sender's.
+                    'chat_id' => $short($voice['chat_id'] ?? $voice['telegram_id'] ?? null, 32),
                     'telegram_id' => $short($voice['telegram_id'] ?? null, 32),
                     'message_id' => is_numeric($voice['message_id'] ?? null) ? (int) $voice['message_id'] : null,
                     'source' => $short($voice['source'] ?? null, 20) ?? 'bot',

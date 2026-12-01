@@ -34,7 +34,19 @@ class TelegramChat extends Model
     /** Roles an admin sets from the group page (stored in the invoice parser settings). */
     public const SETTABLE_ROLES = ['invoice_source' => 'source_chat_id', 'invoice_chat' => 'target_chat_id'];
 
-    protected $fillable = ['chat_id', 'type', 'title', 'username', 'bot_status', 'is_recorded', 'last_seen_at'];
+    /** What kind of group it is (group_type), set by an admin on the group page; null = not assigned yet. */
+    public const KINDS = [
+        'client' => 'Client group',
+        'partner' => 'Partner group',
+        'internal' => 'Our group',
+    ];
+
+    protected $fillable = ['chat_id', 'type', 'title', 'username', 'bot_status', 'is_recorded', 'last_seen_at', 'group_type'];
+
+    public function kindLabel(): ?string
+    {
+        return self::KINDS[$this->group_type] ?? null;
+    }
 
     protected function casts(): array
     {

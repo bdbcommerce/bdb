@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\ChatConversation;
 use App\Models\OnecItem;
+use App\Models\TelegramChat;
 use App\Models\TelegramUser;
 use App\Models\User;
 use App\Services\Ai\VoiceTranscriber;
@@ -279,7 +280,9 @@ class SecurityNeuronAiVoiceTest extends TestCase
         config(['services.telegram.voice' => 'transcribe', 'services.telegram.replies' => false]);
         $this->send(['file_id' => 'v2', 'duration' => 5]);
 
+        // A group an admin switched recording off for (a recorded group is transcribed since 2026-11-28, by the owner's choice).
         config(['services.telegram.replies' => true]);
+        TelegramChat::create(['chat_id' => '-100999', 'type' => 'supergroup', 'title' => 'G', 'is_recorded' => false]);
         $this->postJson('/telegram/webhook', ['update_id' => $this->updateId++, 'message' => [
             'message_id' => 900, 'chat' => ['id' => -100999, 'type' => 'supergroup', 'title' => 'G'], 'from' => ['id' => 555, 'first_name' => 'Aziz'], 'date' => time(),
             'voice' => ['file_id' => 'v3', 'duration' => 5],

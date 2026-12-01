@@ -11,6 +11,8 @@ use App\Models\ExpertQuestion;
 use App\Models\SalesAssistantSetting;
 use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramUser;
+use App\Services\ChatAssistant;
+use App\Services\SalesAssistant\EmployeeReview;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -226,6 +228,31 @@ class TelegramUserController extends Controller
 
         return back()->with('success', ($telegramUser->displayName() ?? 'Contact').': '.($type ? TelegramUser::TYPES[$type] : 'not assigned').
             ($employee && $telegramUser->answers_questions && ! $telegramUser->bot_chat_at ? ' — ask them to press /start in the bot, or the AI cannot send them questions.' : '.'));
+    }
+
+    /** An employee's role and responsibilities, written by an admin (the AI reads it, never changes it). */
+    public function responsibilities(Request $request, TelegramUser $telegramUser)
+    {
+        abort_unless($telegramUser->isEmployeeContact(), 404);
+        $request->merge(['responsibilities' => is_string($request->input('responsibilities')) ? str_replace("\r\n", "\n", $request->input('responsibilities')) : $request->input('responsibilities')]);
+        $data = $request->validate(['responsibilities' => ['nullable', 'string', 'max:4000']]);
+        $telegramUser->update(['responsibilities' => filled($data['responsibilities'] ?? null) ? trim($data['responsibilities']) : null]);
+
+        return redirect()->to(route('admin.telegram-users.show', $telegramUser).'#employee')->with('success', 'Responsibilities saved.');
+    }
+
+    /** "Update conclusions": the AI reads this employee's recent conversations with clients and writes what it sees. */
+    public function conclusions(TelegramUser $telegramUser, EmployeeReview $review)
+    {
+        abort_unless($telegramUser->isEmployeeContact(), 404);
+        @set_time_limit(120);
+        $back = redirect()->to(route('admin.telegram-users.show', $telegramUser).'#employee');
+
+        return match ($review->write($telegramUser)) {
+            'ok' => $back->with('success', 'Conclusions updated.'),
+            'none' => $back->withErrors(['conclusions' => 'No conversations of this employee in the last '.EmployeeReview::DAYS.' days: nothing to read. The AI reads the chats of the Premium account they own and the groups they write in.']),
+            default => $back->withErrors(['conclusions' => (($reason = app(ChatAssistant::class)->lastError()) ? 'The AI did not answer: '.mb_substr($reason, 0, 200) : 'The AI gave an answer that could not be used').'. The earlier conclusions are kept; try again later.']),
+        };
     }
 
     /** One main admin; an expert who is no longer one gives their open question back to the queue. */

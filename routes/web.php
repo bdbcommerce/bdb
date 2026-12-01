@@ -186,11 +186,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('chat-conversations/{chatConversation}/suggest', [ChatConversationController::class, 'suggest'])->middleware('throttle:20,1')->name('chat-conversations.suggest');
 
         Route::put('telegram-users/{telegram_user}/assign', [TelegramUserController::class, 'assign'])->name('telegram-users.assign');
+        Route::put('telegram-users/{telegram_user}/responsibilities', [TelegramUserController::class, 'responsibilities'])->name('telegram-users.responsibilities');
+        Route::post('telegram-users/{telegram_user}/conclusions', [TelegramUserController::class, 'conclusions'])->middleware('throttle:employee-conclusions')->name('telegram-users.conclusions');
         Route::resource('telegram-users', TelegramUserController::class)->only(['index', 'show', 'update']);
         Route::get('awaiting-replies', [AwaitingReplyController::class, 'index'])->name('awaiting-replies.index');
         Route::get('telegram-chats', [ChatConversationController::class, 'index'])->name('telegram-chats.index');
         Route::get('telegram-groups', [TelegramGroupController::class, 'index'])->name('telegram-groups.index');
         Route::get('telegram-groups/{telegramGroup}', [TelegramGroupController::class, 'show'])->name('telegram-groups.show');
+        Route::put('telegram-groups/kind', [TelegramGroupController::class, 'kinds'])->name('telegram-groups.kinds');
+        Route::put('telegram-groups/{telegramGroup}/kind', [TelegramGroupController::class, 'kind'])->name('telegram-groups.kind');
         Route::put('telegram-groups/{telegramGroup}/recording', [TelegramGroupController::class, 'recording'])->name('telegram-groups.recording');
         Route::put('telegram-groups/{telegramGroup}/role', [TelegramGroupController::class, 'role'])->name('telegram-groups.role');
         Route::post('telegram-groups/{telegramGroup}/companies', [TelegramGroupController::class, 'link'])->middleware('throttle:30,1')->name('telegram-groups.link');

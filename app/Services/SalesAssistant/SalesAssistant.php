@@ -706,6 +706,10 @@ TXT;
                 'contact' => '[sent a contact card — the verified phone, if any, is in Known contacts]',
                 default => '[a '.str_replace('_', ' ', (string) ($m['type'] ?? 'file')).' — not opened]',
             };
+            if (! empty($m['transcribed']) && isset($m['content'])) {
+                // Read by speech recognition (VoiceReader): names, numbers and models may be misheard.
+                $text = '[voice message, transcribed automatically — words may be misheard; the manager also got the recording] '.$text;
+            }
             if (filled($m['caption'] ?? null)) {
                 $text .= ' '.mb_strimwidth((string) $m['caption'], 0, 500, '…');
             }

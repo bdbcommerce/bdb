@@ -24,16 +24,20 @@
         @if($voice['forward'])
             forwarded to the sales chat with the customer's name and phone; the bot does not answer them. Staff reply from Telegram → Chats.
             (Set TELEGRAM_VOICE_MODE=transcribe in .env to have them transcribed by {{ $voice['neuronai'] ? 'NeuronAI' : ($voice['on'] ? 'Groq Whisper (NeuronAI once NEURONAI_API_KEY is set)' : 'NeuronAI (needs NEURONAI_API_KEY)') }} and answered by the AI instead.)
-        @elseif($voice['neuronai'])
-            on — Telegram voice notes up to 1 minute from registered customers are transcribed by NeuronAI (language: {{ $voice['language'] }}), the text is sent back to the customer and answered.
-            Key: NEURONAI_API_KEY in .env. NeuronAI charges 1 credit per second of audio, so a guest's voice is forwarded to the sales chat instead, and audio files (mp3, m4a) are not read.
         @elseif($voice['on'])
-            on — voice messages up to 1 minute are transcribed by Groq Whisper ({{ $voice['model'] }}), the text is sent back to the customer and answered.
-            Key: {{ $voice['env'] ? 'GROQ_API_KEY in .env' : 'the key of a Groq model below' }}.
-            Set NEURONAI_API_KEY in .env to use NeuronAI instead.
+            on — Telegram voice notes up to 1 minute are transcribed by {{ $voice['neuronai'] ? 'NeuronAI (language: '.$voice['language'].')' : 'Groq Whisper ('.$voice['model'].')' }} and answered.
+            While the sales assistant is on, it answers the text for every customer it talks to, in the bot chat and in Premium-account chats; the bot chat also forwards every voice to the sales chat, so a manager hears it when the assistant stays silent or the voice cannot be read (longer, an audio file, silence, over the limits).
+            While the sales assistant is off, the bot sends the text back and answers{{ $voice['neuronai'] ? ' registered customers only; a guest\'s voice goes to the sales chat' : '' }}.
+            Voice notes in recorded groups that have a group type (Telegram groups → the group → Group type) are transcribed too; nobody is answered there, and a group without a type is not transcribed. At most 10 voice notes per sender per hour. Every transcription is saved with the Telegram file ID, the chat and the sender for a year.
+            @if($voice['neuronai'])
+                Key: NEURONAI_API_KEY in .env. NeuronAI charges 1 credit per second of audio.
+            @else
+                Key: {{ $voice['env'] ? 'GROQ_API_KEY in .env' : 'the key of a Groq model below' }}.
+                Set NEURONAI_API_KEY in .env to use NeuronAI instead.
+            @endif
         @else
             off — set NEURONAI_API_KEY in .env (a key with the stt:write permission from my.neuronai.uz → API keys).
-            Until then voice messages are only saved in the chat.
+            Until then voice messages are forwarded to the sales chat while the sales assistant is on, and otherwise only saved in the chat.
         @endif
     </div>
 

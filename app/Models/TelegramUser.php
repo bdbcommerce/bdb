@@ -29,7 +29,13 @@ class TelegramUser extends Model
         'ask_registration', 'source', 'registered_at', 'phone_verified_at', 'is_employee',
         'contact_type', 'employee_role', 'ai_employee_id', 'assigned_at', 'greeted_at', 'assignment_requested_at',
         'answers_questions', 'is_main_admin', 'bot_chat_at',
+        'responsibilities', // an employee's role and duties, written by an admin (ai_conclusions is the AI's own: EmployeeReview)
     ];
+
+    public function isEmployeeContact(): bool
+    {
+        return $this->is_employee || $this->contact_type === self::TYPE_EMPLOYEE;
+    }
 
     /** An employee who gets the AI's questions in the bot chat (ExpertDesk), or the main admin. */
     public function isExpert(): bool

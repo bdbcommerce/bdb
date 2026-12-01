@@ -11,6 +11,7 @@ use App\Models\TelegramChat;
 use App\Models\TelegramUser;
 use App\Services\Companies\CompanyLookup;
 use App\Services\SalesAssistant\SalesAssistant;
+use App\Services\SalesAssistant\VoiceReader;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -100,6 +101,10 @@ class TelegramRecorder
         // The sales assistant answers the customer on behalf of the account (not employees; a manager gets
         // `wait_minutes` first in working hours — see SalesAssistant::decision). It also collects the contacts.
         if ($sales) {
+            // A customer's voice note is read first (TELEGRAM_VOICE_MODE=transcribe), so the assistant answers its text.
+            if ($role === 'user' && ! $edited && is_array($message['voice'] ?? null)) {
+                app(VoiceReader::class)->read($conversation->refresh(), $customer, $message, 'assistant', $connection->connection_id);
+            }
             if (RateLimiter::attempt('telegram-business-chat:'.$conversation->id, 15, fn () => true, 60)) {
                 app(SalesAssistant::class)->businessMessage($customer, $conversation->refresh());
             }
@@ -242,7 +247,13 @@ class TelegramRecorder
             return;
         }
 
-        $this->store($this->conversation('group', $message['chat'], null, $message['from'] ?? [], $edited), $message, 'member', $edited);
+        $conversation = $this->conversation('group', $message['chat'], null, $message['from'] ?? [], $edited);
+        $this->store($conversation, $message, 'member', $edited);
+        // A voice note in a recorded group is read too (TELEGRAM_VOICE_MODE=transcribe): nobody is answered, the text
+        // is kept with the group and the sender.
+        if (! $edited && is_array($message['voice'] ?? null)) {
+            app(VoiceReader::class)->readGroup($conversation, $message);
+        }
         $this->linkGroupCompanies($chatId, (string) ($message['text'] ?? $message['caption'] ?? ''));
     }
 
@@ -282,7 +293,9 @@ class TelegramRecorder
             foreach ($messages as $i => $m) {
                 if (is_array($m) && $same($m)) {
                     // A bot-step answer stays a bot step when it is edited.
-                    $messages[$i] = ['at' => $m['at'] ?? $entry['at']] + $entry + ['edited' => true] + array_intersect_key($m, ['aside' => true]);
+                    // A voice whose caption was edited keeps the text read from it (VoiceReader).
+                    $messages[$i] = ['at' => $m['at'] ?? $entry['at']] + $entry + ['edited' => true] + array_intersect_key($m, ['aside' => true])
+                        + (! empty($m['transcribed']) && isset($entry['type']) && ($entry['file_id'] ?? null) === ($m['file_id'] ?? null) ? array_intersect_key($m, ['content' => true, 'transcribed' => true]) : []);
                     $conversation->messages = $messages;
                     $this->saveWithoutTouching($conversation); // an edit does not keep the session open
 

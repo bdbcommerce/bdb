@@ -20,18 +20,25 @@ class TelegramGroupController extends Controller
 {
     public function index(Request $request)
     {
-        $search = trim((string) $request->query('q', ''));
-        $groups = TelegramChat::whereIn('type', TelegramChat::GROUP_TYPES)
-            // ESCAPE: SQLite has no default escape character for LIKE.
+        $search = is_string($request->query('q')) ? trim($request->query('q')) : '';
+        $kind = is_string($k = $request->query('kind')) && (isset(TelegramChat::KINDS[$k]) || $k === 'none') ? $k : '';
+        // ESCAPE: SQLite has no default escape character for LIKE.
+        $found = fn () => TelegramChat::whereIn('type', TelegramChat::GROUP_TYPES)
             ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->whereRaw("title LIKE ? ESCAPE '\\'", ['%'.addcslashes($search, '%_\\').'%'])
-                ->orWhereRaw("chat_id LIKE ? ESCAPE '\\'", ['%'.addcslashes($search, '%_\\').'%'])))
+                ->orWhereRaw("chat_id LIKE ? ESCAPE '\\'", ['%'.addcslashes($search, '%_\\').'%'])));
+        $groups = $found()
+            ->when($kind === 'none', fn ($q) => $q->whereNull('group_type'))
+            ->when($kind !== '' && $kind !== 'none', fn ($q) => $q->where('group_type', $kind))
             ->orderByDesc('last_seen_at')->paginate(50)->withQueryString();
         $ids = $groups->pluck('chat_id');
         $links = CompanyLink::whereIn('group_chat_id', $ids)->selectRaw('group_chat_id, count(*) as n')->groupBy('group_chat_id')->pluck('n', 'group_chat_id');
         $sessions = ChatConversation::where('channel', 'group')->whereIn('external_id', $ids)
             ->selectRaw('external_id, count(*) as n, sum(message_count) as messages, max(updated_at) as last')->groupBy('external_id')->get()->keyBy('external_id');
 
-        return view('admin.telegram-groups.index', compact('groups', 'links', 'sessions', 'search'));
+        // The tab counts follow the search, so a tab never promises groups its list will not show.
+        $kindCounts = $found()->toBase()->selectRaw('group_type, count(*) as n')->groupBy('group_type')->pluck('n', 'group_type');
+
+        return view('admin.telegram-groups.index', compact('groups', 'links', 'sessions', 'search', 'kind', 'kindCounts'));
     }
 
     public function show(TelegramChat $telegramGroup)
@@ -46,6 +53,36 @@ class TelegramGroupController extends Controller
             'members' => $telegramGroup->members(),
             'conversations' => $telegramGroup->conversations()->orderByDesc('id')->limit(20)->get(['id', 'title', 'message_count', 'created_at', 'updated_at']),
         ]);
+    }
+
+    /** Client group / partner group / our group (or not assigned). */
+    public function kind(Request $request, TelegramChat $telegramGroup)
+    {
+        abort_unless($telegramGroup->isGroup(), 404);
+        $data = $request->validate(['group_type' => ['nullable', 'in:'.implode(',', array_keys(TelegramChat::KINDS))]]);
+        $telegramGroup->update(['group_type' => $data['group_type'] ?? null]);
+
+        return back()->with('success', $telegramGroup->kindLabel() ? 'Saved: '.mb_strtolower($telegramGroup->kindLabel()).'.' : 'Saved: the group has no type.');
+    }
+
+    /** The same for the groups ticked on the list (one page at most). */
+    public function kinds(Request $request)
+    {
+        $data = $request->validate([
+            'groups' => ['required', 'array', 'min:1', 'max:50'],
+            'groups.*' => ['integer', 'distinct'],
+            'group_type' => ['required', 'in:none,'.implode(',', array_keys(TelegramChat::KINDS))],
+        ], ['groups.required' => 'Tick at least one group first.', 'group_type.required' => 'Choose a type.']);
+        $type = $data['group_type'] === 'none' ? null : $data['group_type'];
+        // Model updates one by one: the list is short, and model events keep working.
+        $groups = TelegramChat::whereIn('type', TelegramChat::GROUP_TYPES)->whereKey($data['groups'])->get();
+        if ($groups->isEmpty()) {
+            return back()->withErrors(['groups' => 'None of the ticked groups exists any more — reload the page.']);
+        }
+        $groups->each->update(['group_type' => $type]);
+        $n = $groups->count();
+
+        return back()->with('success', $n.' '.($n === 1 ? 'group is' : 'groups are').' now: '.($type ? mb_strtolower(TelegramChat::KINDS[$type]) : 'no type').'.');
     }
 
     public function recording(Request $request, TelegramChat $telegramGroup)
