@@ -150,8 +150,9 @@ class SalesAssistantAdminQaTest extends TestCase
             route('admin.sales-knowledge.index') => 'Sales knowledge', route('admin.sales-knowledge.create') => 'Sales knowledge', route('admin.sales-knowledge.edit', $entry) => 'Sales knowledge'] as $url => $label) {
             $html = $this->actingAs($admin)->get($url)->assertOk()->getContent();
             $this->assertDoesNotMatchRegularExpression('/<ul id="nav-group-ai-team"[^>]*x-cloak/', $html, $url);
-            $this->assertMatchesRegularExpression('/<ul id="nav-group-settings"[^>]*x-cloak/', $html, $url);
-            $this->assertMatchesRegularExpression('/AI team\s*<span[^>]*>\/<\/span>\s*'.$label.'/', $html, $url);
+            $this->assertMatchesRegularExpression('/<ul id="nav-group-system"[^>]*x-cloak/', $html, $url);
+            // On a sub-page (create / edit) the item in the breadcrumb is a link to the list.
+            $this->assertMatchesRegularExpression('/AI team\s*<span[^>]*>\/<\/span>\s*(?:<a [^>]*>)?'.$label.'/', $html, $url);
         }
     }
 

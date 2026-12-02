@@ -34,7 +34,7 @@ class AdminSidebarAccordionTest extends TestCase
         foreach ($urls as $url) {
             $page = $this->actingAs($admin)->get($url)->assertOk()->getContent();
             [$og, $open, $groups] = $this->state($page);
-            $this->assertSame(9, $groups, $url);
+            $this->assertSame(7, $groups, $url);
             $this->assertLessThanOrEqual(1, count($open), $url.' opens '.implode(',', $open));
             if ($open) {
                 $this->assertSame("'".$open[0]."'", $og, $url);
@@ -44,7 +44,7 @@ class AdminSidebarAccordionTest extends TestCase
             }
             // Each group's getter/setter binds to its own key.
             preg_match_all("/get open\(\) \{ return this.openGroup === '([a-z-]+)' \}, set open\(v\) \{ this.openGroup = v \? '([a-z-]+)' : null \}/", $page, $g, PREG_SET_ORDER);
-            $this->assertCount(9, $g, $url);
+            $this->assertCount(7, $g, $url);
             foreach ($g as [, $get, $set]) {
                 $this->assertSame($get, $set);
             }

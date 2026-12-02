@@ -14,18 +14,23 @@ class AdminMenuRegroupQaTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** Old menu (HEAD) route names; each must stay in the menu. */
-    private const FORMER_ROUTES = [
-        'admin.dashboard', 'admin.analytics', 'admin.scheduled-tasks.index', 'admin.awaiting-replies.index',
+    /** Sidebar items (one link each). The settings pages are behind System → Settings, see HUB_ROUTES. */
+    private const MENU_ROUTES = [
+        'admin.dashboard', 'admin.analytics', 'admin.scheduled-tasks.index', 'admin.awaiting-replies.index', 'admin.settings.index',
         'admin.ai-team.shadow', 'admin.expert-questions.index', 'admin.client-requests.index', 'admin.chat-leads.index',
-        'admin.chat-conversations.index', 'admin.telegram-chats.index', 'admin.telegram-groups.index', 'admin.telegram-users.index', 'admin.clients.index',
+        'admin.chat-conversations.index', 'admin.telegram-groups.index', 'admin.telegram-users.index', 'admin.clients.index',
         'admin.ai-employees.index', 'admin.sales-knowledge.index', 'admin.knowledge.index', 'admin.catalog.index',
         'admin.sales-assistant.prompt', 'admin.ai-instructions.index', 'admin.ai-test-cases.index', 'admin.ai-team.sandbox',
-        'admin.ai-team.traces', 'admin.sales-report.index', 'admin.uzqr.index', 'admin.invoice-messages.index', 'admin.company-info.edit',
-        'admin.banners.index', 'admin.seo.edit', 'admin.color-themes.index', 'admin.brands.index', 'admin.industries.index',
+        'admin.ai-team.traces', 'admin.sales-report.index', 'admin.uzqr.index', 'admin.invoice-messages.index',
+        'admin.banners.index', 'admin.brands.index', 'admin.industries.index',
         'admin.customers.index', 'admin.articles.index', 'admin.article-categories.index', 'admin.job-applications.index',
-        'admin.vacancies.index', 'admin.telegram.edit', 'admin.sales-assistant.edit', 'admin.ai-models.index',
-        'admin.uzqr-settings.edit', 'admin.mcp.edit',
+        'admin.vacancies.index',
+    ];
+
+    /** Former sidebar items that are now cards of the Settings hub, plus the invoice parser settings. */
+    private const HUB_ROUTES = [
+        'admin.company-info.edit', 'admin.seo.edit', 'admin.color-themes.index', 'admin.telegram.edit', 'admin.sales-assistant.edit',
+        'admin.ai-models.index', 'admin.uzqr-settings.edit', 'admin.mcp.edit', 'admin.invoice-parser.edit',
     ];
 
     private const SKIP = ['admin.login', 'admin.invoice-messages.image', 'admin.job-applications.cv', 'admin.telegram.media'];
@@ -103,14 +108,25 @@ class AdminMenuRegroupQaTest extends TestCase
         preg_match_all('/<a href="([^"]+)"/', $nav, $links);
         $counts = array_count_values($links[1]);
 
-        foreach (self::FORMER_ROUTES as $name) {
+        foreach (self::MENU_ROUTES as $name) {
             $this->assertSame(1, $counts[route($name)] ?? 0, $name);
         }
+        // Settings pages left the sidebar: each is a card of the hub instead.
+        $hub = $this->actingAs($admin)->get(route('admin.settings.index'))->assertOk()->getContent();
+        preg_match('/<main.*?<\/main>/s', $hub, $main);
+        foreach (self::HUB_ROUTES as $name) {
+            $this->assertArrayNotHasKey(route($name), $counts, $name);
+            $this->assertSame(1, substr_count($main[0], 'href="'.route($name).'"'), $name);
+        }
+        // Telegram chats is no menu item any more; the same list is the "Telegram bot" filter of Conversations.
+        $this->assertArrayNotHasKey(route('admin.telegram-chats.index'), $counts);
+        $this->actingAs($admin)->get(route('admin.chat-conversations.index'))->assertOk()
+            ->assertSee('href="'.route('admin.chat-conversations.index', ['channel' => 'telegram']).'"', false);
         foreach (['audit', 'gaps'] as $page) {
             $this->assertSame(1, $counts[route('admin.ai-team.show', $page)] ?? 0, $page);
         }
         $this->assertSame(array_keys($counts), array_values(array_unique($links[1])));
-        $this->assertCount(count(self::FORMER_ROUTES) + 2, $counts, implode("\n", array_keys($counts)));
+        $this->assertCount(count(self::MENU_ROUTES) + 2, $counts, implode("\n", array_keys($counts)));
     }
 
     public function test_every_admin_get_page_is_200_with_a_consistent_breadcrumb(): void

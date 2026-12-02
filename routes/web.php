@@ -39,6 +39,7 @@ use App\Http\Controllers\Admin\SalesKnowledgeController;
 use App\Http\Controllers\Admin\SalesReportController;
 use App\Http\Controllers\Admin\ScheduledTaskController;
 use App\Http\Controllers\Admin\SeoSettingController;
+use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\TelegramGroupController;
 use App\Http\Controllers\Admin\TelegramSettingsController;
 use App\Http\Controllers\Admin\TelegramUserController;
@@ -141,6 +142,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('mcp', [McpSettingController::class, 'update'])->name('mcp.update');
         Route::post('mcp/token', [McpSettingController::class, 'token'])->middleware('throttle:10,1')->name('mcp.token');
         Route::get('analytics', AnalyticsController::class)->name('analytics');
+        Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
         Route::get('scheduled-tasks', [ScheduledTaskController::class, 'index'])->name('scheduled-tasks.index');
         Route::post('scheduled-tasks/{task}/run', [ScheduledTaskController::class, 'run'])->middleware('throttle:10,1')->where('task', '[a-z-]+')->name('scheduled-tasks.run');
         Route::get('seo', [SeoSettingController::class, 'edit'])->name('seo.edit');

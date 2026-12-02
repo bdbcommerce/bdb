@@ -13,7 +13,7 @@
 <div class="w-full space-y-6">
     <p class="text-sm text-slate-600 max-w-3xl">
         What the AI could not answer, or was not sure of, goes to an employee with <span class="font-medium text-slate-800">Answers AI questions</span>
-        (Telegram → Users) in the bot chat, one question at a time. Sometimes the AI adds its own idea: the expert taps
+        (Customers → Contacts) in the bot chat, one question at a time. Sometimes the AI adds its own idea: the expert taps
         <span class="font-medium text-slate-800">Correct</span> or writes a fix. The customer gets the answer at once, and the answer becomes a
         knowledge draft below. The AI uses it in other chats only after you approve it.
     </p>
@@ -26,7 +26,7 @@
                     <span class="text-slate-500">{{ collect([$x->answers_questions ? $x->employee_role : null, $x->is_main_admin ? 'main admin' : null])->filter()->implode(' · ') ?: 'no role' }}</span>
                     @unless ($x->bot_chat_at)<span class="text-amber-700 text-xs">— has not pressed /start</span>@endunless</p>
             @empty
-                <p class="text-sm text-slate-500 mt-1">Nobody yet: open an employee in Telegram → Users and tick “Answers AI questions”. Until then, unknown questions go to the source group as before.</p>
+                <p class="text-sm text-slate-500 mt-1">Nobody yet: open an employee in Customers → Contacts and tick “Answers AI questions”. Until then, unknown questions go to the source group as before.</p>
             @endforelse
             @if ($experts->isNotEmpty() && ! $admin)<p class="text-xs text-amber-700 mt-2">No main admin is ticked: unanswered questions are not passed on.</p>@endif
         </div>

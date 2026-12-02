@@ -22,17 +22,19 @@ class AdminNavigationTest extends TestCase
     {
         return [
             'dashboard' => ['admin.dashboard', 'Dashboard'],
-            'company' => ['admin.company-info.edit', 'Profile &amp; SEO'],
+            'company' => ['admin.company-info.edit', 'Settings'],
             'banners' => ['admin.banners.index', 'Home banners'],
             'brands' => ['admin.brands.index', 'Brands'],
             'industries' => ['admin.industries.index', 'Industries'],
-            'customers' => ['admin.customers.index', 'Customers'],
+            'customers' => ['admin.customers.index', 'Reference customers'],
             'articles' => ['admin.articles.index', 'Articles'],
-            'categories' => ['admin.article-categories.index', 'Categories'],
+            'categories' => ['admin.article-categories.index', 'Article categories'],
             'chat leads' => ['admin.chat-leads.index', 'Leads'],
             'knowledge' => ['admin.knowledge.index', 'Website knowledge'],
             'conversations' => ['admin.chat-conversations.index', 'Conversations'],
-            'telegram' => ['admin.telegram.edit', 'Telegram bot'],
+            'telegram' => ['admin.telegram.edit', 'Settings'],
+            'settings' => ['admin.settings.index', 'Settings'],
+            'applications' => ['admin.job-applications.index', 'Job applications'],
         ];
     }
 
@@ -42,7 +44,7 @@ class AdminNavigationTest extends TestCase
         $html = $this->actingAs($this->admin())->get(route($route))->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression(
-            '/aria-current="page"[^>]*>.*?'.preg_quote($label, '/').'/s',
+            '/aria-current="page"[^>]*>(?:(?!<\/a>).)*?<span class="flex-1 truncate">'.preg_quote($label, '/').'<\/span>/s',
             $html,
         );
         $this->assertSame(1, substr_count($html, 'aria-current="page"'));

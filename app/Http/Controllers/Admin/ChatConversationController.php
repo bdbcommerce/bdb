@@ -36,7 +36,7 @@ class ChatConversationController extends Controller
 
     public function index(Request $request)
     {
-        // Conversations: every chat, any source. Telegram → Chats: only the bot's chats (customer + assistant).
+        // Conversations: every chat, any source. Customers → Conversations: only the bot's chats (customer + assistant).
         $telegramOnly = $request->routeIs('admin.telegram-chats.index');
         $channels = ChatConversation::CHANNELS;
 

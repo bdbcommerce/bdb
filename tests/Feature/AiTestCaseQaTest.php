@@ -294,7 +294,9 @@ class AiTestCaseQaTest extends TestCase
         $this->actingAs($admin)->post('/admin/ai-employees/'.$malika->id.'/tests/everything')->assertNotFound();
         foreach ($gets as $url) {
             $html = $this->actingAs($admin)->get($url)->assertOk()->getContent();
-            $this->assertMatchesRegularExpression('#aria-label="Breadcrumb">\s*<p[^>]*>.*?/</span>\s*Test cases\s*</p>#s', $html, $url);
+            // "AI quality / Test cases"; on a sub-page the item is a link back to the list.
+            $item = $url === route('admin.ai-test-cases.index') ? 'Test cases' : '<a href="'.preg_quote(route('admin.ai-test-cases.index'), '#').'"[^>]*>Test cases</a>';
+            $this->assertMatchesRegularExpression('#aria-label="Breadcrumb">\s*<p[^>]*>\s*AI quality\s*<span[^>]*>/</span>\s*'.$item.'\s*</p>#s', $html, $url);
         }
         $this->actingAs($admin)->get('/admin/ai-team/test-cases')->assertNotFound();
         Http::assertNothingSent();

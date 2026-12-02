@@ -207,8 +207,10 @@ class CareersQaTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
 
         $html = $this->actingAs($admin)->get(route('admin.vacancies.index'))->assertOk()->getContent();
-        $this->assertStringContainsString('Applications (CVs)', $html);
-        $this->assertMatchesRegularExpression('/2\s*<span class="sr-only">\s*new applications|aria-label="2 new applications"|>\s*2\s*</', $html);
+        // The item is "Job applications" in the Inbox group now, with the count of new CVs.
+        preg_match('/<ul id="nav-group-inbox".*?<\/ul>/s', $html, $inbox);
+        $this->assertMatchesRegularExpression('#href="'.preg_quote(route('admin.job-applications.index'), '#').'"(?:(?!</a>).)*Job applications(?:(?!</a>).)*>\s*2\s*<span class="sr-only">new applications</span>#s', $inbox[0] ?? '');
+        $this->assertStringNotContainsString('Applications (CVs)', $html);
     }
 
     public function test_html_is_escaped_everywhere(): void

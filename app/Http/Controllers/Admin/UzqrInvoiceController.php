@@ -8,7 +8,7 @@ use App\Services\Uzqr\UzqrClient;
 use App\Services\Uzqr\UzqrDesk;
 use Illuminate\Http\Request;
 
-/** Reports & documents → UzQR payments: every payment code asked for in Telegram, its status, cancel, receipt link. */
+/** Sales → UzQR payments: every payment code asked for in Telegram, its status, cancel, receipt link. */
 class UzqrInvoiceController extends Controller
 {
     public function index(Request $request, UzqrClient $client)

@@ -72,7 +72,7 @@
                 <div>
                     <label for="source_from_ids" class="block text-sm font-medium text-slate-700 mb-1">From IDs — read photos only from these senders</label>
                     <x-admin.chat-picker name="source_from_ids" kind="people" separator=", " :value="old('source_from_ids', $settings->source_from_ids)" placeholder="Empty = anyone in the source chat" :class="$input" />
-                    <p class="text-xs text-slate-400 mt-1">Telegram user IDs, separated by commas. Shown as “From ID” under Messages and AI Assistant → Conversations.</p>
+                    <p class="text-xs text-slate-400 mt-1">Telegram user IDs, separated by commas. Shown as “From ID” under Messages and Customers → Conversations.</p>
                     @error('source_from_ids')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
                 </div>
                 <div class="sm:col-span-2">
@@ -89,7 +89,7 @@
                 <div>
                     <label for="json_chat_id" class="block text-sm font-medium text-slate-700 mb-1">JSON recipient — Telegram user ID (or chat ID)</label>
                     <x-admin.chat-picker name="json_chat_id" kind="chats" :value="old('json_chat_id', $settings->json_chat_id)" placeholder="123456789 — empty = no JSON" inputmode="numeric" :class="$input" />
-                    <p class="text-xs text-slate-400 mt-1">Gets the read data of each invoice as JSON (code block; a long invoice comes as a .json file), and <code>{"status": "error", …}</code> when a photo failed after all attempts. Find a user's ID under Telegram → Users, or with @getidsbot.</p>
+                    <p class="text-xs text-slate-400 mt-1">Gets the read data of each invoice as JSON (code block; a long invoice comes as a .json file), and <code>{"status": "error", …}</code> when a photo failed after all attempts. Find a user's ID under Customers → Contacts, or with @getidsbot.</p>
                     @error('json_chat_id')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
                 </div>
             </div>

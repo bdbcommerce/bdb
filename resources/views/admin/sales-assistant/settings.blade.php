@@ -111,7 +111,7 @@
             <div>
                 <label for="employee_ids" class="block text-sm font-medium text-slate-700 mb-1">More employees (Telegram IDs or @usernames)</label>
                 <x-admin.chat-picker name="employee_ids" kind="people" separator="newline" rows="3" maxlength="3000" :value="old('employee_ids', $settings->employee_ids)" placeholder="123456789 or @aziz_sales — one per line" :class="$input" />
-                <p class="text-xs text-slate-400 mt-1">For staff who never wrote to the bot. Others: set the type “Employee” on their page in Telegram → Users.</p>
+                <p class="text-xs text-slate-400 mt-1">For staff who never wrote to the bot. Others: set the type “Employee” on their page in Customers → Contacts.</p>
                 @error('employee_ids')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
             </div>
         </div>
@@ -126,7 +126,7 @@
                         <option value="1" @selected((string) old('require_assignment', (int) $settings->requiresAssignment()) === '1')>On — others get the greeting once, then silence</option>
                         <option value="0" @selected((string) old('require_assignment', (int) $settings->requiresAssignment()) === '0')>Off — talk with everyone except employees</option>
                     </select>
-                    <p class="text-xs text-slate-400 mt-1">Set the type on the contact's page (Telegram → Users → Not assigned). The sales chat is asked once for every new contact.</p>
+                    <p class="text-xs text-slate-400 mt-1">Set the type on the contact's page (Customers → Contacts → Not assigned). The sales chat is asked once for every new contact.</p>
                 </div>
                 <div>
                     <label for="new_contact_mode" class="block text-sm font-medium text-slate-700 mb-1">New contact</label>
@@ -201,7 +201,7 @@
                 @forelse ($list as $u)
                     <a href="{{ route('admin.telegram-users.show', $u) }}" class="block py-1 underline text-slate-700">{{ $u->displayName() }}</a>
                 @empty
-                    <p class="text-slate-500">Nobody yet. Tick it on a user's page in <a href="{{ route('admin.telegram-users.index') }}" class="underline">Telegram → Users</a>.</p>
+                    <p class="text-slate-500">Nobody yet. Tick it on a user's page in <a href="{{ route('admin.telegram-users.index') }}" class="underline">Customers → Contacts</a>.</p>
                 @endforelse
                 @if ($list->isNotEmpty())
                     <a href="{{ route('admin.telegram-users.index', ['filter' => $filter]) }}" class="inline-block mt-2 text-xs text-slate-500 underline">Show in Users</a>

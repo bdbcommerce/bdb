@@ -77,7 +77,7 @@ class TelegramRecorder
         $conversation = ($edited ? $this->sessionWith((string) $message['chat']['id'], $connection->connection_id, $message['message_id'] ?? null) : null)
             ?? $this->conversation('telegram', $message['chat'], null, $message['from'] ?? [], $edited, 'Telegram');
 
-        // The customer side of a Premium-account chat is listed under Telegram → Users.
+        // The customer side of a Premium-account chat is listed under Customers → Contacts.
         $customer = $role === 'user' && ! $edited && isset($message['from']['id']) && (string) $message['from']['id'] === (string) $message['chat']['id']
             ? TelegramUser::fromTelegram($message['from'], 'business')
             : null;

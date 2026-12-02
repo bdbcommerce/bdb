@@ -569,7 +569,7 @@ class TelegramBot
 
         $this->answer($user, mb_substr($text, 0, 1000));
 
-        // An admin ticked "ask for registration info" (Telegram → Users): after the answer, the bot asks.
+        // An admin ticked "ask for registration info" (Customers → Contacts): after the answer, the bot asks.
         if ($guest && $user->ask_registration && ! $user->isRegistered()) {
             $this->startRegistration($user);
         }

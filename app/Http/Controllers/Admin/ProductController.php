@@ -106,7 +106,7 @@ class ProductController extends Controller
         }
         $result = $this->draft($product, $assistant);
         if ($result === null) {
-            return back()->withErrors(['ai' => 'The AI did not answer: '.($assistant->lastError() ?: 'unknown reason').' Try again later (AI team → AI settings shows the models).']);
+            return back()->withErrors(['ai' => 'The AI did not answer: '.($assistant->lastError() ?: 'unknown reason').' Try again later (System → Settings → AI models shows the models).']);
         }
         // Read after all: no longer set aside.
         if (isset(self::parked()[$product->id])) {
@@ -164,7 +164,7 @@ class ProductController extends Controller
 
             return back()->withErrors(['ai' => $done
                 ? $said." It could not read {$n} ".($n === 1 ? 'product' : 'products').' — set aside for '.self::FAILED_HOURS.' hours; open one and press "Fill empty fields with AI" to try it sooner. Reason: '.($assistant->lastError() ?: 'unknown')
-                : 'The AI is not answering, nothing was changed: '.($assistant->lastError() ?: 'unknown reason').' Try again later (AI team → AI settings shows the models).']);
+                : 'The AI is not answering, nothing was changed: '.($assistant->lastError() ?: 'unknown reason').' Try again later (System → Settings → AI models shows the models).']);
         }
 
         return back()->with('success', $done || $left ? $said : 'Every product the AI may read already has information.');

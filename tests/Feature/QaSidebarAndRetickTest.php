@@ -56,29 +56,34 @@ class QaSidebarAndRetickTest extends TestCase
         $admin = $this->admin();
         $pages = [
             'admin.dashboard' => [],
-            'admin.company-info.edit' => ['company'],
-            'admin.banners.index' => ['company'],
-            'admin.brands.index' => ['catalog'],
-            'admin.customers.index' => ['catalog'],
-            'admin.articles.index' => ['content'],
-            'admin.article-categories.index' => ['content'],
+            'admin.settings.index' => ['system'],
+            'admin.company-info.edit' => ['system'],
+            'admin.banners.index' => ['website'],
+            'admin.brands.index' => ['website'],
+            'admin.customers.index' => ['website'],
+            'admin.articles.index' => ['website'],
+            'admin.article-categories.index' => ['website'],
             'admin.client-requests.index' => ['inbox'],
             'admin.chat-leads.index' => ['inbox'],
-            'admin.ai-models.index' => ['settings'],
+            'admin.ai-models.index' => ['system'],
             'admin.awaiting-replies.index' => ['inbox'],
-            'admin.telegram-users.index' => ['conversations'],
-            'admin.telegram.edit' => ['settings'],
-            'admin.vacancies.index' => ['careers'],
-            'admin.job-applications.index' => ['careers'],
-            'admin.invoice-messages.index' => ['reports'],
-            'admin.invoice-parser.edit' => ['reports'],
+            'admin.telegram-users.index' => ['customers'],
+            'admin.telegram-chats.index' => ['customers'],
+            'admin.telegram.edit' => ['system'],
+            'admin.vacancies.index' => ['website'],
+            'admin.job-applications.index' => ['inbox'],
+            'admin.invoice-messages.index' => ['sales'],
+            'admin.invoice-parser.edit' => ['system'],
+            'admin.scheduled-tasks.index' => ['system'],
+            'admin.ai-test-cases.index' => ['ai-quality'],
+            'admin.ai-employees.index' => ['ai-team'],
         ];
         foreach ($pages as $route => $open) {
             $html = $this->actingAs($admin)->get(route($route))->assertOk()->getContent();
             $this->assertSame($open, $this->openGroups($html), $route);
             // Server-rendered aria-expanded matches.
             preg_match_all('/aria-expanded="(true|false)"\s+aria-controls="nav-group-([a-z-]+)"/', $html, $a, PREG_SET_ORDER);
-            $this->assertCount(9, $a, $route);
+            $this->assertCount(7, $a, $route);
             foreach ($a as [$all, $state, $key]) {
                 $this->assertSame(in_array($key, $open, true) ? 'true' : 'false', $state, "$route $key");
             }

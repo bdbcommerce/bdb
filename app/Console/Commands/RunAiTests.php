@@ -5,7 +5,7 @@ namespace App\Console\Commands;
 use App\Services\SalesAssistant\TestRunner;
 use Illuminate\Console\Command;
 
-/** Runs the AI employees' queued test cases (AI team → Test cases). Scheduled every minute. */
+/** Runs the AI employees' queued test cases (AI quality → Test cases). Scheduled every minute. */
 class RunAiTests extends Command
 {
     protected $signature = 'ai:run-tests {--seconds=240 : Stop starting new runs after this many seconds}';

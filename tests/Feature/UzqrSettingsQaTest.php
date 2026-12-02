@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-/** QA of Settings → UzQR and Reports & documents → UzQR payments: rendering, old input, icons, uploads, the QR picture, menu. */
+/** QA of Settings → UzQR and Sales → UzQR payments: rendering, old input, icons, uploads, the QR picture, menu. */
 class UzqrSettingsQaTest extends TestCase
 {
     use RefreshDatabase;
@@ -422,22 +422,28 @@ class UzqrSettingsQaTest extends TestCase
     {
         $admin = $this->admin();
         foreach ([
-            'admin.uzqr.index' => ['reports', 'UzQR payments'],
-            'admin.uzqr-settings.edit' => ['settings', 'UzQR'],
-            'admin.invoice-parser.edit' => ['reports', 'Invoices'],
-            'admin.invoice-messages.index' => ['reports', 'Invoices'],
+            'admin.uzqr.index' => ['sales', 'UzQR payments'],
+            'admin.uzqr-settings.edit' => ['system', 'Settings'],
+            'admin.invoice-parser.edit' => ['system', 'Settings'],
+            'admin.invoice-messages.index' => ['sales', 'Invoices'],
         ] as $route => [$group, $label]) {
             $html = $this->actingAs($admin)->get(route($route))->assertOk()->getContent();
             $this->assertSame([$group], $this->openGroups($html), $route);
             $this->assertStringEndsWith('/ '.$label, $this->breadcrumb($html), $route);
         }
 
-        // The settings menu has "UzQR" and no "Invoice parser" item; the page is still linked from Invoices.
+        // The sidebar has one "Settings" item and no "UzQR" / "Invoice parser" settings items; both are cards of the hub,
+        // and the invoice settings are still linked from Invoices.
         $dashboard = $this->actingAs($admin)->get(route('admin.dashboard'))->getContent();
-        preg_match('/<ul id="nav-group-settings".*?<\/ul>/s', $dashboard, $settings);
-        $this->assertStringContainsString(route('admin.uzqr-settings.edit'), $settings[0]);
-        $this->assertStringNotContainsString(route('admin.invoice-parser.edit'), $settings[0]);
-        preg_match('/<ul id="nav-group-reports".*?<\/ul>/s', $dashboard, $reports);
+        preg_match('/<nav class="flex-1[^>]*aria-label="Main".*?<\/nav>/s', $dashboard, $nav);
+        $this->assertStringNotContainsString(route('admin.uzqr-settings.edit'), $nav[0]);
+        $this->assertStringNotContainsString(route('admin.invoice-parser.edit'), $nav[0]);
+        preg_match('/<ul id="nav-group-system".*?<\/ul>/s', $dashboard, $system);
+        $this->assertStringContainsString('href="'.route('admin.settings.index').'"', $system[0]);
+        $hub = $this->actingAs($admin)->get(route('admin.settings.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('href="'.route('admin.uzqr-settings.edit').'"', $hub);
+        $this->assertStringContainsString('href="'.route('admin.invoice-parser.edit').'"', $hub);
+        preg_match('/<ul id="nav-group-sales".*?<\/ul>/s', $dashboard, $reports);
         $this->assertStringContainsString('href="'.route('admin.uzqr.index').'"', $reports[0]);
         $this->assertStringContainsString(route('admin.invoice-parser.edit'), $this->actingAs($admin)->get(route('admin.invoice-messages.index'))->getContent());
     }

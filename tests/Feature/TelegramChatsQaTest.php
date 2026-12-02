@@ -76,8 +76,9 @@ class TelegramChatsQaTest extends TestCase
         $active = fn (string $html) => preg_match_all('/<a[^>]*aria-current="page"[^>]*>/', $html, $m) ? $m[0] : [];
 
         $tg = $active($this->actingAs($admin)->get(route('admin.telegram-chats.index'))->getContent());
+        // Telegram chats has no menu item of its own any more: Conversations is highlighted there.
         $this->assertCount(1, $tg);
-        $this->assertStringContainsString(route('admin.telegram-chats.index'), $tg[0]);
+        $this->assertStringContainsString('href="'.route('admin.chat-conversations.index').'"', $tg[0]);
 
         $conv = $active($this->actingAs($admin)->get(route('admin.chat-conversations.index'))->getContent());
         $this->assertCount(1, $conv);

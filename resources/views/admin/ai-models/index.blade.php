@@ -22,7 +22,7 @@
     <div id="voice-status" class="rounded-lg border px-4 py-3 text-sm {{ $voice['forward'] || $voice['on'] ? 'border-slate-200 bg-white text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-900' }}">
         <span class="font-medium">Telegram voice messages:</span>
         @if($voice['forward'])
-            forwarded to the sales chat with the customer's name and phone; the bot does not answer them. Staff reply from Telegram → Chats.
+            forwarded to the sales chat with the customer's name and phone; the bot does not answer them. Staff reply from Customers → Conversations.
             (Set TELEGRAM_VOICE_MODE=transcribe in .env to have them transcribed by {{ $voice['neuronai'] ? 'NeuronAI' : ($voice['on'] ? 'Groq Whisper (NeuronAI once NEURONAI_API_KEY is set)' : 'NeuronAI (needs NEURONAI_API_KEY)') }} and answered by the AI instead.)
         @elseif($voice['on'])
             on — Telegram voice notes up to 1 minute are transcribed by {{ $voice['neuronai'] ? 'NeuronAI (language: '.$voice['language'].')' : 'Groq Whisper ('.$voice['model'].')' }} and answered.

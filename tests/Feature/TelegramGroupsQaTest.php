@@ -209,7 +209,9 @@ class TelegramGroupsQaTest extends TestCase
         $group = $this->group();
         foreach ([route('admin.telegram-groups.index'), route('admin.telegram-groups.show', $group)] as $url) {
             $html = $this->actingAs($this->admin)->get($url)->assertOk()->getContent();
-            $this->assertMatchesRegularExpression('#aria-label="Breadcrumb">\s*<p[^>]*>\s*Conversations\s*<span[^>]*>/</span>\s*Telegram groups#', $html, $url);
+            // The group page links the item back to the list.
+            $this->assertMatchesRegularExpression('#aria-label="Breadcrumb">\s*<p[^>]*>\s*Customers\s*<span[^>]*>/</span>\s*(?:<a href="'.preg_quote(route('admin.telegram-groups.index'), '#').'"[^>]*>)?Telegram groups#', $html, $url);
+            $this->assertSame(1, preg_match_all('#<a href="'.preg_quote(route('admin.telegram-groups.index'), '#').'"\s+aria-current="page"#', $html), $url);
         }
     }
 

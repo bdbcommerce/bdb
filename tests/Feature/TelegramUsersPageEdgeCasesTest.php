@@ -161,10 +161,12 @@ class TelegramUsersPageEdgeCasesTest extends TestCase
         $admin = $this->admin();
 
         $html = $this->actingAs($admin)->get(route('admin.telegram-users.show', $user))->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/Conversations\s*<span[^>]*>\/<\/span>\s*Contacts/', $html);
+        $this->assertMatchesRegularExpression('#Customers\s*<span[^>]*>/</span>\s*<a href="'.preg_quote(route('admin.telegram-users.index'), '#').'"[^>]*>Contacts</a>#', $html);
 
         $html = $this->actingAs($admin)->get(route('admin.telegram.edit'))->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/Settings\s*<span[^>]*>\/<\/span>\s*Telegram bot/', $html);
+        // The bot page is behind System → Settings now; the breadcrumb links back to the hub.
+        $this->assertMatchesRegularExpression('#System\s*<span[^>]*>/</span>\s*<a href="'.preg_quote(route('admin.settings.index'), '#').'"[^>]*>Settings</a>#', $html);
+        $this->assertSame(1, preg_match_all('#<a href="'.preg_quote(route('admin.settings.index'), '#').'"\s+aria-current="page"#', $html));
         $this->assertDoesNotMatchRegularExpression('/AI Assistant\s*<span[^>]*>\/<\/span>\s*Telegram bot/', $html);
     }
 

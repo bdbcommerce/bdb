@@ -91,7 +91,7 @@ final class ScheduledTasks
             ],
             'ai-tests' => [
                 'label' => 'AI employees: run test cases',
-                'description' => 'Runs the test cases queued from AI team → Test cases (real Claude calls; Claude Haiku grades the answers).',
+                'description' => 'Runs the test cases queued from AI quality → Test cases (real Claude calls; Claude Haiku grades the answers).',
                 'command' => 'ai:run-tests', 'parameters' => [],
                 'cron' => '* * * * *', 'every' => 'Every minute',
                 'overlap' => 30, 'background' => true, 'max_minutes' => 30,
