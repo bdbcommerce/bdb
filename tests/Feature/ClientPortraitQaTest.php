@@ -5,18 +5,18 @@ namespace Tests\Feature;
 use App\Models\ChatConversation;
 use App\Models\Client;
 use App\Models\ClientPerson;
-use App\Models\SalesAssistantSetting;
 use App\Models\TelegramUser;
 use App\Models\User;
 use App\Services\SalesAssistant\SalesAssistant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** QA of the client portraits (companies, people, moves, AI prompt lines, "do not contact"). */
 class ClientPortraitQaTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -331,10 +331,6 @@ class ClientPortraitQaTest extends TestCase
         $this->assertTrue(SalesAssistant::doNotContact($mine));
         $this->assertFalse(SalesAssistant::doNotContact($other));
         $this->assertFalse(SalesAssistant::doNotContact($none));
-        $settings = SalesAssistantSetting::current();
-        $other->sales_state = ['follow_up_at' => now()->subDay()->toIso8601String()];
-        $mine->sales_state = ['follow_up_at' => now()->subDay()->toIso8601String()];
-        $this->assertFalse(SalesAssistant::followUpDue($mine, $settings));
     }
 
     // ---- prefill from Telegram -------------------------------------------------------------------------------

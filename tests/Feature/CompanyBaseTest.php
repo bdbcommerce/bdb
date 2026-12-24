@@ -20,12 +20,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Companies: by INN (our base → 1C → registry), links to contacts and groups, price type, usual / sales-plan lists. */
 class CompanyBaseTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 

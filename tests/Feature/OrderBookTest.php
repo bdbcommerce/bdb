@@ -17,12 +17,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Orders: a draft the AI continues until confirmed or cancelled; the last 5 confirmed kept in full, older ones per month. */
 class OrderBookTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 

@@ -11,8 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Their prompt = platform rules → this card (who, how they talk, handover) → the published role prompt; for the
  * sales consultant the engine then adds the sales playbook, working hours and knowledge (SalesAssistantSetting).
  * Routing: a chat starts with the sales consultant; an employee hands the customer to a colleague (hand_to in the
- * answer) and the colleague answers at once. Live employees send their replies; shadow employees only draft them
- * for a manager to send, edit or discard (AiShadowDraft).
+ * answer) and the colleague answers at once. Live and shadow employees both prepare replies the consultant
+ * approves, corrects or drops (AiShadowDraft).
  */
 class AiEmployee extends Model
 {

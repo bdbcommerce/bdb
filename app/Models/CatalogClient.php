@@ -29,6 +29,7 @@ class CatalogClient extends Model
         // Companies a manager linked or confirmed (an INN the customer typed never unlocks prices by itself).
         if ($user->exists) {
             array_push($groups, ...CompanyLink::where('telegram_user_id', $user->id)->where('linked_by', 'manager')
+                ->where(fn ($q) => $q->whereNull('linked_by_name')->orWhere('linked_by_name', '!=', CompanyLink::CONSULTANT))
                 ->join('clients', 'clients.id', '=', 'company_links.client_id')->pluck('clients.price_type')->all());
         }
 

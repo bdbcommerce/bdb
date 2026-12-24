@@ -35,7 +35,7 @@ class SalesMetrics
     private const LABELS = [
         'en' => [
             'title' => 'Numbers', 'ai' => 'AI team', 'chats' => 'chats', 'replies' => 'replies', 'handovers' => 'hand-overs', 'leads' => 'requests',
-            'shadow' => 'shadow drafts', 'sent' => 'sent', 'edited' => 'edited', 'discarded' => 'discarded', 'experts' => 'expert questions', 'answered' => 'answered',
+            'shadow' => 'prepared replies', 'sent' => 'sent', 'edited' => 'edited', 'discarded' => 'discarded', 'experts' => 'expert questions', 'answered' => 'answered',
             'avg' => 'avg', 'orders' => 'Orders', 'confirmed' => 'confirmed', 'drafts' => 'drafts', 'cancelled' => 'cancelled', 'top' => 'top',
             'companies' => 'companies linked', 'by_ai' => 'by the AI', 'by_manager' => 'by managers', 'new_clients' => 'new companies',
             'managers' => 'Managers', 'reply' => 'first reply', 'taken' => 'requests taken', 'not_taken' => 'not taken', 'waiting' => 'chats waiting over 1 h',
@@ -43,7 +43,7 @@ class SalesMetrics
         ],
         'ru' => [
             'title' => 'Цифры', 'ai' => 'AI-команда', 'chats' => 'чатов', 'replies' => 'ответов', 'handovers' => 'передач', 'leads' => 'заявок',
-            'shadow' => 'черновиков', 'sent' => 'отправлено', 'edited' => 'исправлено', 'discarded' => 'отклонено', 'experts' => 'вопросов экспертам', 'answered' => 'отвечено',
+            'shadow' => 'подготовлено ответов', 'sent' => 'отправлено', 'edited' => 'исправлено', 'discarded' => 'отклонено', 'experts' => 'вопросов экспертам', 'answered' => 'отвечено',
             'avg' => 'в среднем', 'orders' => 'Заказы', 'confirmed' => 'подтверждено', 'drafts' => 'черновиков', 'cancelled' => 'отменено', 'top' => 'топ',
             'companies' => 'компаний привязано', 'by_ai' => 'AI', 'by_manager' => 'менеджерами', 'new_clients' => 'новых компаний',
             'managers' => 'Менеджеры', 'reply' => 'первый ответ', 'taken' => 'заявок взято', 'not_taken' => 'не взято', 'waiting' => 'чатов ждут больше 1 ч',
@@ -51,7 +51,7 @@ class SalesMetrics
         ],
         'uz' => [
             'title' => 'Raqamlar', 'ai' => 'AI jamoa', 'chats' => 'suhbat', 'replies' => 'javob', 'handovers' => 'topshirish', 'leads' => 'soʻrov',
-            'shadow' => 'qoralama', 'sent' => 'yuborildi', 'edited' => 'tuzatildi', 'discarded' => 'rad etildi', 'experts' => 'ekspert savollari', 'answered' => 'javob berildi',
+            'shadow' => 'tayyorlangan javoblar', 'sent' => 'yuborildi', 'edited' => 'tuzatildi', 'discarded' => 'rad etildi', 'experts' => 'ekspert savollari', 'answered' => 'javob berildi',
             'avg' => 'oʻrtacha', 'orders' => 'Buyurtmalar', 'confirmed' => 'tasdiqlandi', 'drafts' => 'qoralama', 'cancelled' => 'bekor qilindi', 'top' => 'top',
             'companies' => 'kompaniya bogʻlandi', 'by_ai' => 'AI', 'by_manager' => 'menejerlar', 'new_clients' => 'yangi kompaniya',
             'managers' => 'Menejerlar', 'reply' => 'birinchi javob', 'taken' => 'soʻrov olindi', 'not_taken' => 'olinmadi', 'waiting' => '1 soatdan ortiq kutayotgan suhbat',
@@ -162,7 +162,7 @@ class SalesMetrics
         return [
             'chats' => $chats, 'replies' => $replies, 'handovers' => $handovers,
             'leads' => $between(ChatLead::whereIn('channel', ['telegram', 'business']), 'created_at')->count(),
-            'shadow' => $between(AiShadowDraft::query(), 'created_at')->get(['status'])->countBy('status')->all(),
+            'shadow' => $between(AiShadowDraft::where('draft', '!=', ''), 'created_at')->get(['status'])->countBy('status')->all(),
             'experts' => ['asked' => $experts->count(), 'answered' => $answered->count(),
                 'avg_answer_minutes' => $answered->isEmpty() ? null : (int) round($answered->avg(fn ($q) => $q->created_at->diffInMinutes($q->answered_at, true)))],
         ];

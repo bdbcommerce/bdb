@@ -33,6 +33,9 @@ class TelegramApi
     /** Why the last downloadFile() returned null on purpose: 'type' (never downloaded) or 'dangerous' (an app, archive…). */
     public ?string $refused = null;
 
+    /** Why the last call() failed: 403 / "chat not found" = the bot may not write there; null = it worked. */
+    public ?array $lastError = null;
+
     public function configured(): bool
     {
         return filled(config('services.telegram.bot_token'));
@@ -41,6 +44,7 @@ class TelegramApi
     /** @return array<string, mixed>|null the "result" field, or null on failure */
     public function call(string $method, array $params = [], int $timeout = 10): ?array
     {
+        $this->lastError = ['status' => 0, 'description' => ''];
         if (! $this->configured()) {
             return null;
         }
@@ -59,10 +63,13 @@ class TelegramApi
         }
 
         if ($response->failed() || ! $response->json('ok')) {
+            $this->lastError = ['status' => $response->status(), 'description' => (string) (is_scalar($d = $response->json('description')) ? $d : '')];
             Log::warning("Telegram {$method} failed", ['status' => $response->status(), 'body' => $response->body()]);
 
             return null;
         }
+
+        $this->lastError = null;
 
         return (array) $response->json('result');
     }

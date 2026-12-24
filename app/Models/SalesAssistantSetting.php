@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\SalesAssistant\ConsultantDesk;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Throwable;
@@ -25,37 +26,23 @@ class SalesAssistantSetting extends Model
 
     /** What the assistant does when a customer writes outside working hours. */
     public const OFF_HOURS_MODES = [
-        'note' => 'Send the working hours once, then stay silent until the office opens',
-        'ai' => 'Answer fully, as in working hours (what a manager must confirm waits for the morning)',
-        'silent' => 'Send nothing (managers answer when the office opens)',
+        'note' => 'Send our working hours once; the consultant still gets the prepared answer',
+        'silent' => 'Send nothing; the consultant still gets the prepared answer',
     ];
 
     protected $fillable = [
-        'bot_mode', 'business_mode', 'wait_minutes', 'work_days', 'work_start', 'work_end',
-        'remind_after_hours', 'close_after_hours', 'follow_up_days', 'model', 'prompt', 'employee_ids', 'platform_rules', 'dev_mode',
-        'off_hours_mode', 'require_assignment', 'greeting_prompt', 'greeting_channels', 'employee_roles',
-        'expert_remind_minutes', 'expert_escalate_minutes', 'claude_data', 'new_contact_mode', 'large_order_sum', 'lead_remind_minutes', 'draft_nudge_days', 'reorder_hints',
+        'bot_mode', 'business_mode', 'work_days', 'work_start', 'work_end',
+        'close_after_hours', 'follow_up_days', 'model', 'prompt', 'employee_ids', 'platform_rules', 'dev_mode',
+        'off_hours_mode', 'employee_roles',
+        'expert_remind_minutes', 'expert_escalate_minutes', 'claude_data', 'large_order_sum', 'lead_remind_minutes', 'reorder_hints',
         'holidays', 'morning_summary', 'morning_summary_sent_on',
     ];
-
-    /** A draft order the customer left: the AI writes once after this many days (working hours). */
-    public const DRAFT_NUDGE_DAYS = 3;
 
     /** A request from the assistant nobody took ("I take it") or marked handled: the main admin is reminded after this (working minutes). */
     public const LEAD_REMIND_MINUTES = 15;
 
     /** A request at least this big (catalog prices × quantity, sum) goes to a manager at once. */
     public const LARGE_ORDER_SUM = 10_000_000;
-
-    /**
-     * What the AI does with a contact who is not assigned yet (and suppliers). The sales chat is asked to assign them
-     * in every mode; "Greet new contacts in" picks the chats where a greeting may be sent.
-     */
-    public const NEW_CONTACT_MODES = [
-        'smart' => ['Greet if new, else just create', 'A new customer gets one greeting, then the AI waits. A chat that continues an earlier talk (a reply to an old message, or the AI sees it refers to something it cannot see) gets no greeting: the contact is only created and left to the managers.'],
-        'always' => ['Greet, then wait', 'Every new contact gets one greeting, also when the chat seems to continue an earlier talk. Never in the middle of a manager\'s talk.'],
-        'create' => ['Just create, no greeting', 'Nothing is sent: the contact is created and the sales chat is asked to assign them.'],
-    ];
 
     /**
      * Customer data a sales assistant turn may send to Claude (Settings → Data sent to Claude); all on by default.
@@ -71,12 +58,9 @@ class SalesAssistantSetting extends Model
     /** Employee roles offered on the Telegram user page (editable in Settings, one per line). */
     public const DEFAULT_EMPLOYEE_ROLES = ['Sales', 'Support', 'Service', 'Finance', 'Accountant', 'Warehouse', 'Marketing', 'CEO'];
 
-    /** Chats where a not-assigned contact gets the greeting. */
-    public const GREETING_CHANNELS = ['bot' => 'Bot chat', 'business' => 'Premium-account chats'];
-
     protected function casts(): array
     {
-        return ['greeting_channels' => 'array', 'require_assignment' => 'boolean', 'work_days' => 'array', 'wait_minutes' => 'integer', 'remind_after_hours' => 'integer', 'close_after_hours' => 'integer', 'follow_up_days' => 'integer', 'dev_mode' => 'boolean', 'expert_remind_minutes' => 'integer', 'expert_escalate_minutes' => 'integer', 'claude_data' => 'array', 'large_order_sum' => 'integer', 'lead_remind_minutes' => 'integer', 'draft_nudge_days' => 'integer', 'reorder_hints' => 'boolean', 'morning_summary' => 'boolean', 'morning_summary_sent_on' => 'date'];
+        return ['work_days' => 'array', 'close_after_hours' => 'integer', 'follow_up_days' => 'integer', 'dev_mode' => 'boolean', 'expert_remind_minutes' => 'integer', 'expert_escalate_minutes' => 'integer', 'claude_data' => 'array', 'large_order_sum' => 'integer', 'lead_remind_minutes' => 'integer', 'reorder_hints' => 'boolean', 'morning_summary' => 'boolean', 'morning_summary_sent_on' => 'date'];
     }
 
     /** A request nobody took: minutes (working time) before the main admin is reminded. */
@@ -85,21 +69,10 @@ class SalesAssistantSetting extends Model
         return max(1, (int) ($this->lead_remind_minutes ?? self::LEAD_REMIND_MINUTES));
     }
 
-    /** 0 = no reminder about quiet drafts. */
-    public function draftNudgeDays(): int
-    {
-        return $this->draft_nudge_days ?? self::DRAFT_NUDGE_DAYS;
-    }
-
     /** 0 = no handover by the amount. */
     public function largeOrderSum(): int
     {
         return $this->large_order_sum ?? self::LARGE_ORDER_SUM;
-    }
-
-    public function newContactMode(): string
-    {
-        return array_key_exists((string) $this->new_contact_mode, self::NEW_CONTACT_MODES) ? $this->new_contact_mode : 'smart';
     }
 
     /** May a sales assistant turn send this kind of customer data to Claude (CLAUDE_DATA key)? */
@@ -228,47 +201,13 @@ class SalesAssistantSetting extends Model
         return $at->copy()->subDay();
     }
 
-    /** The AI team talks only with assigned clients; others get the greeting (null = config, on). */
-    public function requiresAssignment(): bool
-    {
-        return $this->require_assignment ?? (bool) config('services.telegram.sales_require_assignment', true);
-    }
-
     /**
-     * What the AI does with this contact: talk (an assigned client, or assignment not required), greet (the greeting
-     * once, then silence: not assigned yet, or a supplier) or silent (an employee — enabledFor already says no).
+     * Whether the AI prepares replies for this contact: talk (clients and contacts not assigned yet) or silent
+     * (employees and suppliers).
      */
     public function gate(?TelegramUser $user): string
     {
-        if ($user?->contact_type === TelegramUser::TYPE_EMPLOYEE) {
-            return 'silent';
-        }
-        if (! $this->requiresAssignment()) {
-            return 'talk';
-        }
-
-        return match ($user?->contact_type) {
-            TelegramUser::TYPE_CLIENT => 'talk',
-            default => 'greet', // supplier, or not assigned yet
-        };
-    }
-
-    /** @return list<string> */
-    public function greetingChannels(): array
-    {
-        return $this->greeting_channels === null
-            ? array_keys(self::GREETING_CHANNELS)
-            : array_values(array_intersect(array_keys(self::GREETING_CHANNELS), (array) $this->greeting_channels));
-    }
-
-    public static function defaultGreetingPrompt(): string
-    {
-        return (string) file_get_contents(resource_path('prompts/sales-greeting.md'));
-    }
-
-    public function greetingPromptText(): string
-    {
-        return filled($this->greeting_prompt) ? (string) $this->greeting_prompt : self::defaultGreetingPrompt();
+        return in_array($user?->contact_type, [TelegramUser::TYPE_EMPLOYEE, TelegramUser::TYPE_SUPPLIER], true) ? 'silent' : 'talk';
     }
 
     /** @return list<string> */
@@ -281,10 +220,8 @@ class SalesAssistantSetting extends Model
 
     public function offHoursMode(): string
     {
-        // Not chosen yet: the config default (ai — answer fully; SALES_OFF_HOURS can choose note or silent).
-        $mode = (string) ($this->off_hours_mode ?? config('services.telegram.sales_off_hours', 'ai'));
-
-        return array_key_exists($mode, self::OFF_HOURS_MODES) ? $mode : 'ai';
+        // "Answer fully" of the old flow is the note now: nothing but the note goes out without the consultant.
+        return ($this->off_hours_mode ?? config('services.telegram.sales_off_hours')) === 'silent' ? 'silent' : 'note';
     }
 
     /** Expert questions: a reminder to the expert after this many working minutes, then the main admin. */
@@ -391,6 +328,9 @@ class SalesAssistantSetting extends Model
 
     public function isEmployee(?TelegramUser $user, ?string $telegramId = null, ?string $username = null): bool
     {
+        if (ConsultantDesk::isConsultant($telegramId ?? $user?->telegram_id)) {
+            return true; // approves the replies: never a customer
+        }
         if ($user?->is_employee || $user?->contact_type === TelegramUser::TYPE_EMPLOYEE) {
             return true;
         }
@@ -440,9 +380,7 @@ class SalesAssistantSetting extends Model
         };
 
         return $head
-            ."\n\n# WORKING HOURS (Tashkent time)\n{$days} {$this->work_start}–{$this->work_end}. In Business chats during working hours a manager gets {$this->wait_minutes} minutes to answer first; outside working hours ".($this->offHoursMode() === 'ai'
-                ? 'you answer at once and fully: answer questions and take the order or request as usual. Managers are not at work then: whatever a manager must confirm (a special price or discount, a delivery date, reserving stock, an invoice or payment, a call back) — collect it and say a manager will confirm it when the office opens (CONVERSATION CONTEXT says when); never say it is already done.'
-                : 'customers get a fixed note with these hours; the managers answer them when the office opens.')
+            ."\n\n# WORKING HOURS (Tashkent time)\n{$days} {$this->work_start}–{$this->work_end}. Outside working hours the customer gets a fixed note with these hours; the consultant may still approve your reply then. Whatever a manager must confirm (a special price or discount, a delivery date, reserving stock, an invoice or payment, a call back) — collect it and say a manager will confirm it in working hours (CONVERSATION CONTEXT says when the office opens); never say it is already done."
             .($this->upcomingHolidays() ? ' The office is closed on holidays: '.implode(', ', $this->upcomingHolidays()).'.' : '')
             .($this->largeOrderSum() > 0 ? "\n\n# LARGE ORDER\nWhen the products the customer wants, priced from PRODUCT CATALOG (price × quantity), add up to ".number_format($this->largeOrderSum(), 0, '', ' ')
                 .' sum or more: do not sell further or discuss terms. Confirm the summary and the contacts, set confirmed true and say a manager will take the order personally; begin the summary with "Large order ≈ <total> sum".' : '')

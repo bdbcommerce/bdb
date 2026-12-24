@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -27,7 +28,7 @@ use Tests\TestCase;
  */
 class SalesAssistantVoiceQaTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -346,6 +347,7 @@ class SalesAssistantVoiceQaTest extends TestCase
 
     public function test_in_shadow_mode_the_answer_to_a_voice_is_a_draft_and_nothing_is_sent(): void
     {
+        $this->draftsWait();
         AiEmployee::where('name', 'Malika')->update(['status' => 'shadow']);
         $this->bot(1, $this->voice());
 
@@ -355,20 +357,6 @@ class SalesAssistantVoiceQaTest extends TestCase
         $this->assertSame([], $this->sentTo('7001'));
         $this->assertCount(1, $conversation->messages);
         $this->assertTrue($conversation->awaiting_reply);
-        $this->assertSame(1, $this->hits('/forwardMessage')); // every bot-chat voice also goes to the sales chat
-    }
-
-    public function test_off_hours_note_mode_reads_the_voice_and_sends_only_the_note(): void
-    {
-        SalesAssistantSetting::current()->update(['off_hours_mode' => 'note', 'work_days' => [7]]);
-        $this->bot(1, $this->voice());
-
-        $conversation = ChatConversation::sole();
-        $this->assertSame(['Zebra printer narxi qancha', true], [$conversation->messages[0]['content'], $conversation->messages[0]['transcribed']]);
-        $this->assertTrue($conversation->messages[1]['off_hours']);
-        $this->assertCount(0, $this->calls, 'no Claude turn outside working hours');
-        $this->assertCount(1, $this->sentTo('7001'));
-        $this->assertTrue($conversation->awaiting_reply, 'the note is not an answer');
         $this->assertSame(1, $this->hits('/forwardMessage')); // every bot-chat voice also goes to the sales chat
     }
 

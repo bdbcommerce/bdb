@@ -16,6 +16,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -25,7 +26,7 @@ use Tests\TestCase;
  */
 class SalesAssistantLogicConflictsTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -173,15 +174,12 @@ class SalesAssistantLogicConflictsTest extends TestCase
     {
         $this->connection();
         Carbon::setTestNow(Carbon::parse('2026-11-23 10:00', 'Asia/Tashkent')); // Monday, working hours
-        $this->businessUpdate(1, ['text' => 'Salom, skaner kerak']);
-        Carbon::setTestNow(now()->addMinutes(6));
-
         $this->duringTurn = function () {
             $c = ChatConversation::where('channel', 'telegram')->sole();
             $c->messages = [...$c->messages, ['role' => 'owner', 'content' => 'Men Aziz, yordam beraman', 'message_id' => 2, 'at' => now()->toIso8601String()]];
             $c->save();
         };
-        $this->artisan('sales:assistant-tick');
+        $this->businessUpdate(1, ['text' => 'Salom, skaner kerak']);
         Carbon::setTestNow();
 
         $this->assertCount(1, $this->calls);

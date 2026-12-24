@@ -16,12 +16,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** The sandbox (real Claude turn, nothing reaches Telegram) and dev-mode traces of real customer turns. */
 class AiTraceTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -130,7 +131,7 @@ class AiTraceTest extends TestCase
         Http::assertNothingSent();
         $would = AiTrace::sole()->steps[5]['data']['would'];
         $this->assertContains('Would post the request to the sales chat', $would);
-        $this->assertContains('Would post the unknown question to the source group and Client requests', $would);
+        $this->assertContains('Not sure: the consultant would see the question; it is saved in Client requests', $would);
     }
 
     public function test_sandbox_failure_is_traced(): void
@@ -166,12 +167,12 @@ class AiTraceTest extends TestCase
         $this->bot(2, 'Chek printer');
         $trace = AiTrace::sole();
         $c = ChatConversation::sole();
-        $this->assertSame(['live', 'sent', 'reply', $c->id], [$trace->source, $trace->status, $trace->kind, $trace->chat_conversation_id]);
+        $this->assertSame(['live', 'shadow', 'reply', $c->id], [$trace->source, $trace->status, $trace->kind, $trace->chat_conversation_id]);
         $this->assertSame('Chek printer', $trace->customer_text);
         $this->assertSame(AiEmployee::where('name', 'Malika')->value('id'), $trace->ai_employee_id);
-        $this->assertSame(['customer', 'laravel', 'laravel', 'claude', 'claude', 'laravel', 'telegram'], array_column($trace->steps, 'where'));
+        $this->assertSame(['customer', 'laravel', 'laravel', 'claude', 'claude', 'laravel', 'laravel'], array_column($trace->steps, 'where'));
         $this->assertStringStartsWith('You are Malika', $trace->steps[3]['data']['system_prompt']);
-        $this->assertSame('bot chat', $trace->steps[6]['data']['chat']);
+        $this->assertStringContainsString('waits for the consultant', $trace->steps[6]['title']);
 
         $this->actingAs($admin)->get(route('admin.ai-team.traces'))->assertOk()->assertSee('Chek printer')->assertSee('Malika · v1');
         $this->actingAs($admin)->get(route('admin.ai-team.trace', $trace))->assertOk()

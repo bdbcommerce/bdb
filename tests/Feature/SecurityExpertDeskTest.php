@@ -14,12 +14,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Security review of the expert questions flow (ExpertDesk): callback authorization, escaping, limits, data to experts. */
 class SecurityExpertDeskTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     /** @var list<array> what Claude answers next (the last one repeats) */
     public array $answers = [];

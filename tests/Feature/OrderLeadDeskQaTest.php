@@ -22,12 +22,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** QA: orders (draft / confirm / roll), "I take it" and the lead reminder. */
 class OrderLeadDeskQaTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 

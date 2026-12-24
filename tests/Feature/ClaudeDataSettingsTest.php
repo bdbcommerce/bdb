@@ -13,12 +13,13 @@ use App\Services\SalesAssistant\SalesAssistantAi;
 use Database\Seeders\DemoAiTeamSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Settings → Data sent to Claude: phones, @username, photos and the client portrait can be kept out of a turn. */
 class ClaudeDataSettingsTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 

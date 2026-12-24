@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\ChatConversation;
-use App\Models\Order;
 use App\Models\SalesAssistantSetting;
+use App\Services\SalesAssistant\ConsultantDesk;
 use App\Services\SalesAssistant\ExpertDesk;
 use App\Services\SalesAssistant\LeadDesk;
 use App\Services\SalesAssistant\MorningSummary;
@@ -16,22 +16,23 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Every minute: answers customers whose wait is over — in working hours a manager gets `wait_minutes` first
- * (Premium-account chats, and bot chats where a manager was talking). Only the latest session per chat. Also: one
- * reminder to a customer who went silent mid-way, the unfinished request to the manager after close_after_hours,
- * and the agreed follow-up after follow_up_days.
+ * Every minute: prepares the answers a webhook missed, sends the consultant cards not delivered yet, reminds the
+ * consultant (then the sales chat) about waiting ones, turns agreed reminders whose day has come into cards, and closes
+ * silent conversations as unfinished requests. Only the latest session per chat; customers get nothing from here.
  */
 class SalesAssistantTick extends Command
 {
     protected $signature = 'sales:assistant-tick';
 
-    protected $description = 'Sales assistant: answer customers no manager answered in time';
+    protected $description = 'Sales assistant: cards for the consultant, reminders, unfinished requests';
 
     public function handle(SalesAssistant $assistant, ExpertDesk $desk): int
     {
         // Questions to experts: send the next ones, remind, pass to the main admin, deliver answers.
         $experts = rescue(fn () => $desk->tick(), null);
         $experts && $this->info("Experts: sent {$experts['sent']}, reminded {$experts['reminded']}, to the main admin {$experts['escalated']}, answers delivered {$experts['delivered']}.");
+        // The consultant's cards and the agreed reminders.
+        ($cards = rescue(fn () => app(ConsultantDesk::class)->tick())) && $this->info("Consultant: cards sent {$cards['cards']}, reminded {$cards['reminded']}, to the sales chat {$cards['escalated']}, reminders due {$cards['due']}.");
         // Requests nobody took ("I take it") in time: the main admin is reminded.
         ($leads = rescue(fn () => app(LeadDesk::class)->tick(), 0)) && $this->info("Requests not taken, reminded: {$leads}.");
         $settings = SalesAssistantSetting::current();
@@ -40,42 +41,20 @@ class SalesAssistantTick extends Command
         if ($settings->bot_mode !== 'on' && $settings->business_mode !== 'on') {
             return self::SUCCESS;
         }
-        $answered = $reminded = $closed = $followedUp = 0;
+        $drafted = $closed = 0;
         // Long enough to see a silence through to its close (the latest session per chat only).
         ChatConversation::whereIn('channel', ['telegram', 'business'])->where('updated_at', '>=', now()->subHours(max(24, $settings->close_after_hours + 24)))
             ->orderBy('id')->get()
             // One customer = one chat: older Premium-account sessions (channel business) and the bot chat together.
             ->groupBy(fn (ChatConversation $c) => $c->external_id ?? 'id:'.$c->id)
-            ->each(function ($sessions) use ($assistant, $settings, &$answered, &$reminded, &$closed) {
+            ->each(function ($sessions) use ($assistant, $settings, &$drafted, &$closed) {
                 $latest = ChatConversation::newestOf($sessions);
-                $decision = SalesAssistant::decision($latest, $settings);
-                if (in_array($decision, ['now', 'closed'], true)) {
-                    // A turn, the greeting, or the off-hours note (e.g. a Premium-account wait that ran past closing time).
-                    $assistant->handle($latest) === 'answered' && $answered++;
+                if (SalesAssistant::decision($latest, $settings) === 'now') {
+                    $assistant->handle($latest) === 'drafted' && $drafted++;
                 } elseif (SalesAssistant::nudgeDue($latest, $settings) !== null) {
-                    match ($assistant->nudge($latest)) {
-                        'reminded' => $reminded++,
-                        'closed' => $closed++,
-                        default => null,
-                    };
+                    $assistant->nudge($latest) === 'closed' && $closed++;
                 }
             });
-        // Agreed follow-ups ("may we send an offer in 2 weeks?").
-        ChatConversation::whereIn('channel', ['telegram', 'business'])->where('sales_state', 'like', '%follow_up_at%')
-            ->where('updated_at', '>=', now()->subDays($settings->follow_up_days + 30))->orderBy('id')->get()
-            ->each(function (ChatConversation $c) use ($assistant, $settings, &$followedUp) {
-                if (SalesAssistant::followUpDue($c, $settings) && $assistant->followUp($c)) {
-                    $followedUp++;
-                }
-            });
-        // Draft orders the customer left: one reminder after draft_nudge_days (working hours).
-        $nudged = 0;
-        if ($settings->draftNudgeDays() > 0 && $settings->isWorkingTime()) {
-            Order::where('status', 'draft')->whereNull('nudged_at')->where('updated_at', '<=', now()->subDays($settings->draftNudgeDays()))
-                ->orderBy('id')->limit(20)->get()->each(function (Order $draft) use ($assistant, &$nudged) {
-                    rescue(fn () => $assistant->draftNudge($draft), false) && $nudged++;
-                });
-        }
         // Reorder hints to the sales chat, once a day in working hours.
         $hints = 0;
         if ($settings->reorder_hints && $settings->isWorkingTime() && Cache::add('reorder-hints:'.now()->toDateString(), true, now()->addDay())) {
@@ -88,7 +67,7 @@ class SalesAssistantTick extends Command
                 }
             }
         }
-        $this->info("Answered {$answered}, reminded {$reminded}, closed {$closed} as unfinished, followed up {$followedUp}, draft reminders {$nudged}, reorder hints {$hints}.");
+        $this->info("Prepared {$drafted}, closed {$closed} as unfinished, reorder hints {$hints}.");
 
         return self::SUCCESS;
     }

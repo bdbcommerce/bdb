@@ -14,12 +14,13 @@ use App\Services\SalesAssistant\SalesAssistantAi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Client portraits: companies and their people, moves between companies, what the AI reads, "do not contact". */
 class ClientPortraitTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -126,10 +127,8 @@ class ClientPortraitTest extends TestCase
         $akmal->update(['status' => 'do_not_contact']);
         $c = ChatConversation::sole();
         $settings = SalesAssistantSetting::current();
-        $this->assertNull(SalesAssistant::nudgeDue($c, $settings, now()->addHours($settings->remind_after_hours + 1)));
+        $this->assertNull(SalesAssistant::nudgeDue($c, $settings, now()->addHours(5)));
         $this->assertSame('close', SalesAssistant::nudgeDue($c, $settings, now()->addHours($settings->close_after_hours + 1)));
-        $c->sales_state = ['follow_up_at' => now()->subDay()->toIso8601String()] + $c->sales_state;
-        $this->assertFalse(SalesAssistant::followUpDue($c, $settings));
     }
 
     public function test_create_a_portrait_from_the_chat_and_access(): void

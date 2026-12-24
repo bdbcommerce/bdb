@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -21,7 +22,7 @@ use Tests\TestCase;
  */
 class SalesAssistantSilenceLogicTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -147,29 +148,6 @@ class SalesAssistantSilenceLogicTest extends TestCase
         $this->artisan('sales:assistant-tick')->assertSuccessful();
         $this->assertNotNull($this->bot()->sales_state['closed_at'] ?? null);
         $this->assertSame(1, ChatLead::count(), 'no "[Unfinished]" copy of a request that was confirmed and handled');
-    }
-
-    /**
-     * Customer cancelled and agreed to a follow-up; a manager then wrote the last word ("we will write in 2 weeks").
-     * On the day, followUp() pays for a Claude turn, apply() drops the reply because a manager wrote last, the state
-     * becomes follow_up_sent = 'failed' and nobody is told — the agreed follow-up is lost silently.
-     */
-    public function test_follow_up_is_not_lost_when_a_manager_wrote_last(): void
-    {
-        TelegramUser::create(['telegram_id' => '7001', 'name' => 'Ali', 'phone' => '+998901112233']);
-        $this->answers = [$this->answer(['reply' => 'Rahmat! 2 haftadan keyin taklif yuborsak boʻladimi?', 'stage' => 'cancelled', 'cancelled' => true, 'follow_up_agreed' => true]),
-            $this->answer(['reply' => 'Assalomu alaykum! Etiketka hali ham kerakmi?', 'stage' => 'need'])];
-        $this->at('2026-11-23 10:00');
-        $this->botUpdate(1, 'Hozircha kerak emas');
-        $c = $this->bot();
-        $c->messages = [...$c->messages, ['role' => 'admin', 'author' => 'Aziz', 'content' => 'Yaxshi, 2 haftadan keyin yozamiz', 'at' => now()->addMinutes(20)->toIso8601String()]];
-        $c->save();
-
-        $this->at('2026-12-07 10:01');
-        $this->artisan('sales:assistant-tick')->assertSuccessful();
-        $state = $this->bot()->sales_state;
-        $this->assertNotSame('failed', $state['follow_up_sent'] ?? null, 'follow-up turn spent and dropped; calls: '.count($this->calls));
-        $this->assertCount(1, $this->sentTo('-100555'), 'the sales chat must still be reminded of the agreed offer');
     }
 
     /**

@@ -16,6 +16,7 @@ class AdminMenuRegroupQaTest extends TestCase
 
     /** Sidebar items (one link each). The settings pages are behind System → Settings, see HUB_ROUTES. */
     private const MENU_ROUTES = [
+        'admin.client-reminders.index',
         'admin.dashboard', 'admin.analytics', 'admin.scheduled-tasks.index', 'admin.awaiting-replies.index', 'admin.settings.index',
         'admin.ai-team.shadow', 'admin.expert-questions.index', 'admin.client-requests.index', 'admin.chat-leads.index',
         'admin.chat-conversations.index', 'admin.telegram-groups.index', 'admin.telegram-users.index', 'admin.clients.index',

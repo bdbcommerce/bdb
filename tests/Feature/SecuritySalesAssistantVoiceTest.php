@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -27,7 +28,7 @@ use Tests\TestCase;
  */
 class SecuritySalesAssistantVoiceTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -257,7 +258,7 @@ class SecuritySalesAssistantVoiceTest extends TestCase
         $this->assertArrayNotHasKey('content', $other);
     }
 
-    public function test_channels_account_owners_employees_and_unassigned_contacts_never_reach_the_paid_transcriber(): void
+    public function test_channels_account_owners_employees_and_suppliers_never_reach_the_paid_transcriber(): void
     {
         TelegramBusinessConnection::create(['connection_id' => 'bc1', 'user_id' => '9000', 'user_chat_id' => '9000', 'name' => 'Aziz', 'is_enabled' => true, 'can_reply' => true]);
         $voice = ['voice' => ['file_id' => 'V', 'duration' => 7]];
@@ -277,8 +278,9 @@ class SecuritySalesAssistantVoiceTest extends TestCase
         // An employee.
         (new TelegramUser)->forceFill(['telegram_id' => '7005', 'locale' => 'ru', 'contact_type' => TelegramUser::TYPE_EMPLOYEE])->save();
         $this->bot(6, $voice, 7005);
-        // Assignment required and the contact is not assigned: only greeted, never transcribed.
-        SalesAssistantSetting::current()->update(['require_assignment' => true]);
+        // Suppliers: the assistant does not talk with them.
+        TelegramUser::create(['telegram_id' => '7006', 'contact_type' => 'supplier']);
+        TelegramUser::create(['telegram_id' => '7007', 'contact_type' => 'supplier']);
         $this->bot(7, $voice, 7006);
         $this->business(8, 8, 'bc1', $voice, 7007);
 

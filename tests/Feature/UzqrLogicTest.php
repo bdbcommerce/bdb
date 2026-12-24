@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -29,7 +30,7 @@ use Tests\TestCase;
  */
 class UzqrLogicTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'hook-secret';
 
@@ -124,60 +125,6 @@ class UzqrLogicTest extends TestCase
     // ---------------------------------------------------------------------------------------------------------
     // 1. Premium chat: the echo of the QR picture / paid notice (role `bot`) versus SalesAssistant::decision()
     // ---------------------------------------------------------------------------------------------------------
-
-    /** Control: a manager (the owner) wrote last — the assistant gives him `wait_minutes`. Passes. */
-    public function test_control_after_an_owner_message_the_assistant_waits(): void
-    {
-        $this->premium();
-        $this->business(1, 7002, ['text' => 'Salom, qanday to\'layman?']);
-        $this->travel(1)->minutes();
-        $this->business(2, 9000, ['text' => 'Hozir kod yuboraman']);
-        $this->travel(1)->minutes();
-        $this->business(3, 7002, ['text' => 'Rahmat, kutaman']);
-
-        $this->assertSame([], $this->turns, 'the manager is talking: no AI turn inside wait_minutes');
-        $this->assertSame('wait', SalesAssistant::decision(ChatConversation::sole(), SalesAssistantSetting::current()));
-    }
-
-    /**
-     * CONFLICT (fails): the same talk, but the owner's message is the UzQR command. The QR picture comes back from
-     * Telegram as a business_message with `sender_business_bot`, is stored with role `bot`, and decision() reads a
-     * `bot` message before the customer's as "the assistant is already talking" → it answers at once.
-     */
-    public function test_conflict_after_the_owners_uzqr_command_the_assistant_still_waits_for_the_manager(): void
-    {
-        $this->premium();
-        $this->business(1, 7002, ['text' => 'Salom, qanday to\'layman?']);
-        $this->travel(1)->minutes();
-        $this->business(2, 9000, ['text' => 'uzqr 250 000']);
-        $this->assertSame('premium', UzqrInvoice::sole()->source);
-        $this->qrEcho();
-        $this->assertSame(['user', 'owner', 'owner'], array_column(ChatConversation::sole()->messages, 'role'), 'the echo is stored as the manager\'s message');
-        $this->assertFalse(ChatConversation::sole()->awaiting_reply, 'the owner answered: not waiting');
-
-        $this->travel(1)->minutes();
-        $this->business(3, 7002, ['text' => 'Rahmat, hozir to\'layman']);
-
-        $this->assertSame([], $this->turns, 'a manager wrote 1 minute ago: the AI must give him wait_minutes, as after any owner message');
-        $this->assertSame(0, $this->sent('sendMessage', '7002'), 'nothing is sent to the customer by the AI');
-    }
-
-    /** CONFLICT (fails): the same with the "paid" notice, which is sent as the account and echoed with role `bot`. */
-    public function test_conflict_the_paid_notice_echo_does_not_make_the_assistant_answer_at_once(): void
-    {
-        $this->premium();
-        $c = (new ChatConversation)->forceFill(['channel' => 'telegram', 'external_id' => '7002', 'messages' => [
-            ['role' => 'user', 'content' => 'Qanday to\'layman?', 'message_id' => 1, 'at' => now()->subMinutes(5)->toIso8601String(), 'via' => 'assistant', 'connection' => 'bc1'],
-            ['role' => 'owner', 'content' => 'uzqr 250 000', 'message_id' => 2, 'at' => now()->subMinutes(4)->toIso8601String(), 'via' => 'assistant', 'connection' => 'bc1'],
-            // What TelegramRecorder stores for the echoes of UzqrDesk's sendPhoto and its "paid" sendMessage.
-            ['role' => 'owner', 'type' => 'photo', 'file_id' => 'qr1', 'message_id' => 900, 'at' => now()->subMinutes(4)->toIso8601String(), 'via' => 'assistant', 'connection' => 'bc1'],
-            ['role' => 'owner', 'content' => "✅ To'landi / Оплачено: 250 000 so'm (UzQR)", 'message_id' => 901, 'at' => now()->subMinutes(2)->toIso8601String(), 'via' => 'assistant', 'connection' => 'bc1'],
-            ['role' => 'user', 'content' => 'To\'ladim, qachon yetkazasiz?', 'message_id' => 3, 'at' => now()->subMinute()->toIso8601String(), 'via' => 'assistant', 'connection' => 'bc1'],
-        ], 'message_count' => 5]);
-
-        $this->assertSame('wait', SalesAssistant::decision($c, SalesAssistantSetting::current()),
-            'the manager made the payment code 4 minutes ago and is the one talking: the question about delivery is his for wait_minutes');
-    }
 
     // ---------------------------------------------------------------------------------------------------------
     // 2. Bot chat: ExpertDesk takes an expert's text before the UzQR hook

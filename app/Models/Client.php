@@ -18,7 +18,10 @@ class Client extends Model
     public const SOURCES = ['local' => 'Entered here', '1c' => '1C', 'registry' => 'Public registry'];
 
     protected $fillable = ['name', 'full_name', 'inn', 'onec_id', 'onec_code', 'contract', 'price_type', 'source', 'address', 'director', 'lookup_data', 'looked_up_at',
-        'industry', 'city', 'size', 'status', 'since', 'owner', 'installed', 'consumables', 'notes'];
+        'industry', 'city', 'size', 'status', 'since', 'owner', 'installed', 'consumables', 'notes',
+        'vat_status', 'vat_number', 'produces', 'buys', 'offer_ideas'];
+
+    public const VAT = ['payer' => 'VAT payer', 'not_payer' => 'Not a VAT payer'];
 
     protected function casts(): array
     {
@@ -84,9 +87,12 @@ class Client extends Model
 
         return 'Company: '.json_encode(array_filter([
             'name' => $one($this->name), 'inn' => $this->inn, 'city' => $this->city ? $one($this->city) : null, 'industry' => $this->industry ? $one($this->industry) : null,
+            'address' => $this->address ? $one($this->address) : null, 'vat_status' => $this->vat_status, 'vat_number' => $this->vat_number,
+            'produces' => $this->produces ? $one($this->produces) : null, 'buys_from_us' => $this->buys ? $one($this->buys) : null,
+            'offer_ideas' => $this->offer_ideas ? $one($this->offer_ideas) : null,
             'usually_orders' => $this->listOf('usual')->map($label)->values()->all() ?: null,
             'sales_plan' => $this->listOf('plan')->map($label)->values()->all() ?: null,
         ]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)
-            .' — usually_orders: you may suggest them again ("the same as usual?"); sales_plan: offer at most ONE of these in this conversation, only when it fits what they ask about; never push.';
+            .' — usually_orders: you may suggest them again ("the same as usual?"); sales_plan and offer_ideas: offer at most ONE of these in this conversation, only when it fits what they ask about; never push.';
     }
 }

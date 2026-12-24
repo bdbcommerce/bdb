@@ -33,7 +33,7 @@
                         <label class="block text-sm"><span class="text-slate-600">Status</span>
                             <select name="status" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                                 @foreach (AiEmployee::STATUSES as $k => $label)
-                                    <option value="{{ $k }}" @selected(old('status', $e->status) === $k)>{{ $label }}{{ ['live' => ' — answers customers', 'shadow' => ' — drafts replies, a manager sends them', 'draft' => ' — not used with customers'][$k] ?? '' }}</option>
+                                    <option value="{{ $k }}" @selected(old('status', $e->status) === $k)>{{ $label }}{{ ['live' => ' — prepares replies', 'shadow' => ' — prepares replies (same as Live: the consultant approves)', 'draft' => ' — not used with customers'][$k] ?? '' }}</option>
                                 @endforeach
                             </select></label>
                         <label class="block text-sm sm:col-span-2"><span class="text-slate-600">Who they talk to</span>
@@ -47,7 +47,7 @@
                             @endforeach
                         </div>
                     </fieldset>
-                    <p class="text-xs text-slate-500">A chat starts with the sales consultant, who hands it to technical support or the service desk when the question is theirs. One employee per role can be in Shadow or Live. Shadow: every reply waits for a manager (AI team → Shadow replies). The bot and Premium-account chats themselves are switched on in Settings.</p>
+                    <p class="text-xs text-slate-500">A chat starts with the sales consultant, who hands it to technical support or the service desk when the question is theirs. One employee per role can be in Shadow or Live. Every reply waits for the consultant (AI team → Replies to approve). The bot and Premium-account chats themselves are switched on in Settings.</p>
                 </section>
 
                 <section class="bg-white border border-slate-200 rounded-xl p-5 space-y-5" aria-labelledby="temper-h">
@@ -92,7 +92,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <h2 id="prompt-h" class="text-sm font-semibold text-slate-900">Role prompt{{ $draft ? ' — draft v'.$draft->version : '' }}</h2>
                         @if ($draft)
-                            <form method="POST" action="{{ route('admin.ai-employees.publish', $e) }}" onsubmit="return confirm(@js('Publish draft v'.$draft->version.'?'.($e->isLive() ? ' Customers get it from the next message.' : '')))">
+                            <form method="POST" action="{{ route('admin.ai-employees.publish', $e) }}" onsubmit="return confirm(@js('Publish draft v'.$draft->version.'?'.($e->isLive() ? ' It is used from the next message.' : '')))">
                                 @csrf
                                 <button class="text-sm rounded-lg bg-slate-900 text-white px-3 py-1.5 hover:bg-slate-700 disabled:opacity-50" @disabled($tests['gate']) @if($tests['gate']) title="{{ $tests['gate'] }}" @endif>Publish v{{ $draft->version }}</button>
                             </form>
@@ -162,10 +162,10 @@
                 @php $shadow = \App\Models\AiShadowDraft::stats($e->id); @endphp
                 @if ($shadow['decided'] || $e->isShadow())
                     <section class="bg-white border border-slate-200 rounded-xl p-5" aria-labelledby="shadow-h">
-                        <h2 id="shadow-h" class="text-sm font-semibold text-slate-900">Shadow replies</h2>
+                        <h2 id="shadow-h" class="text-sm font-semibold text-slate-900">Approved replies</h2>
                         <p class="mt-2 text-2xl font-semibold text-slate-900">{{ $shadow['rate'] !== null ? $shadow['rate'].'%' : '—' }}</p>
                         <p class="text-xs text-slate-500">sent unchanged · {{ $shadow['decided'] }} decided ({{ $shadow['edited'] }} edited, {{ $shadow['discarded'] }} discarded)</p>
-                        <a href="{{ route('admin.ai-team.shadow') }}" class="mt-2 inline-block text-xs underline text-slate-600">Shadow replies</a>
+                        <a href="{{ route('admin.ai-team.shadow') }}" class="mt-2 inline-block text-xs underline text-slate-600">Replies to approve</a>
                     </section>
                 @endif
 

@@ -12,6 +12,7 @@ use App\Services\Ai\VoiceTranscriber;
 use App\Services\AiErrorAlerts;
 use App\Services\ChatAssistant;
 use App\Services\Invoices\InvoiceParser;
+use App\Services\SalesAssistant\ConsultantDesk;
 use App\Services\SalesAssistant\ExpertDesk;
 use App\Services\SalesAssistant\LeadDesk;
 use App\Services\SalesAssistant\SalesAssistant;
@@ -116,8 +117,8 @@ class TelegramBot
 
         // Buttons under the AI's questions to experts (ExpertDesk); other buttons are not used by the bot.
         if (is_array($update['callback_query'] ?? null)) {
-            // "I take it" under a request in the sales chat, else an expert's buttons.
-            app(LeadDesk::class)->callback($update['callback_query']) || app(ExpertDesk::class)->callback($update['callback_query']);
+            // "I take it" under a request in the sales chat, the consultant's cards, else an expert's buttons.
+            app(LeadDesk::class)->callback($update['callback_query']) || app(ConsultantDesk::class)->callback($update['callback_query']) || app(ExpertDesk::class)->callback($update['callback_query']);
 
             return;
         }
@@ -130,7 +131,7 @@ class TelegramBot
             && ($m['chat']['type'] ?? null) === 'private';
 
         if ($private($edited = $update['edited_message'] ?? null)) {
-            $this->recordEdit($edited);
+            ConsultantDesk::isConsultant($edited['chat']['id']) ? app(ConsultantDesk::class)->edited() : $this->recordEdit($edited);
 
             return;
         }
@@ -155,6 +156,11 @@ class TelegramBot
         // "10000 sumga uzqr" from an employee: a UzQR payment code, here in their chat with the bot (not a customer chat).
         // Before the expert desk: the command is never an expert's answer to a customer's question.
         if (rescue(fn () => app(UzqrDesk::class)->botMessage($user, $message), false)) {
+            return;
+        }
+
+        // The consultant who approves the AI's replies: corrections and instructions (never a customer chat).
+        if (app(ConsultantDesk::class)->message($user, $message)) {
             return;
         }
 

@@ -14,12 +14,13 @@ use App\Services\Catalog\CatalogPrompt;
 use App\Services\SalesAssistant\SalesAssistantAi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Security review of the PRODUCT CATALOG section of the sales assistant's prompt. */
 class SecurityCatalogPromptTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     /** @var list<array{system: string, data: string}> */
     public array $calls = [];

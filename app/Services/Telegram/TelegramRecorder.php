@@ -97,6 +97,10 @@ class TelegramRecorder
             // The assistant collects the contacts itself: an earlier registration request is dropped.
             $answering = false;
             Cache::forget(self::BUSINESS_REGISTERING.$customer->telegram_id);
+            // An admin's "ask for registration info": the AI is told to ask, in its next replies.
+            if ($asking) {
+                $customer->consultant_notes = [...(array) $customer->consultant_notes, ['at' => now()->toDateString(), 'admin' => true, 'text' => 'Politely ask for their name and phone number.']];
+            }
             $customer->update(['ask_registration' => false] + (in_array($customer->step, [TelegramUser::STEP_NAME, TelegramUser::STEP_PHONE], true) ? ['step' => $customer->isRegistered() ? TelegramUser::STEP_DONE : TelegramUser::STEP_GUEST] : []));
         }
         $this->store($conversation, $message, $role, $edited, $answering, $connection->connection_id);
@@ -106,8 +110,8 @@ class TelegramRecorder
             rescue(fn () => app(UzqrDesk::class)->premiumMessage($connection, $message));
         }
 
-        // The sales assistant answers the customer on behalf of the account (not employees; a manager gets
-        // `wait_minutes` first in working hours — see SalesAssistant::decision). It also collects the contacts.
+        // The sales assistant prepares a reply for the consultant (not for employees and suppliers); approved, it is
+        // sent on behalf of the account. It also collects the contacts.
         if ($sales) {
             // A customer's voice note is read first (TELEGRAM_VOICE_MODE=transcribe), so the assistant answers its text.
             if ($role === 'user' && ! $edited && is_array($message['voice'] ?? null)) {
@@ -118,12 +122,6 @@ class TelegramRecorder
             }
 
             return;
-        }
-
-        // The assistant may not write in this account (disabled, or no "reply" permission): the sales chat is still
-        // asked once to assign a new contact.
-        if ($customer && ! $edited && $customer->contact_type === null && SalesAssistantSetting::current()->enabledFor('business', $customer, (string) $message['chat']['id'])) {
-            app(SalesAssistant::class)->requestAssignment($customer, $conversation->refresh());
         }
 
         if ($asking) {

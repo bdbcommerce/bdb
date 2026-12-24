@@ -7,12 +7,14 @@ use App\Models\InvoiceParserSetting;
 use App\Models\SalesAssistantSetting;
 use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramChat;
+use App\Models\TelegramUser;
 use App\Models\VoiceTranscription;
 use App\Services\SalesAssistant\SalesAssistantAi;
 use App\Services\SalesAssistant\VoiceReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -21,7 +23,7 @@ use Tests\TestCase;
  */
 class SalesAssistantVoiceTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -191,9 +193,9 @@ class SalesAssistantVoiceTest extends TestCase
         $this->bot(50, ['voice' => ['file_id' => 'W1', 'duration' => 7]], 7050);
         $this->assertSame(VoiceReader::PER_HOUR, $this->hits('neuronai'));
 
-        // A contact the assistant only greets (assignment required, not assigned yet) is not transcribed.
+        // A supplier (the assistant does not talk with them) is not transcribed.
         config(['services.groq.voice_daily_seconds' => 7200]);
-        SalesAssistantSetting::current()->update(['require_assignment' => true]);
+        TelegramUser::create(['telegram_id' => '7060', 'contact_type' => 'supplier']);
         $this->bot(60, ['voice' => ['file_id' => 'W2', 'duration' => 7]], 7060);
         $this->assertSame(VoiceReader::PER_HOUR, $this->hits('neuronai'));
     }

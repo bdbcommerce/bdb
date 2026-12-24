@@ -16,6 +16,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -25,7 +26,7 @@ use Tests\TestCase;
  */
 class RoutingShadowLogicTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -129,7 +130,7 @@ class RoutingShadowLogicTest extends TestCase
         ];
         $this->bot(1, 'Printer kerak, ham ishlamayapti');
 
-        $this->assertSame(['Javohir yordam beradi.', 'Malika yordam beradi.'], $this->sentTo('7001'));
+        $this->assertSame(['Malika yordam beradi.'], $this->sentTo('7001'));
         $c = ChatConversation::sole();
         // Either the bounce is refused (kind stays support) or the new owner answers; today neither happens.
         $this->assertTrue(($c->sales_state['kind'] ?? 'sales') === 'support' || count($this->calls) === 3,
@@ -142,6 +143,7 @@ class RoutingShadowLogicTest extends TestCase
      */
     public function test_pending_shadow_answer_after_a_live_handoff_keeps_the_chat_waiting_and_is_not_nudged(): void
     {
+        $this->draftsWait();
         $this->setStatus('Javohir', 'shadow');
         $this->answers = [
             $this->answer(['reply' => 'Javohir yordam beradi.', 'hand_to' => 'support']),
@@ -154,7 +156,7 @@ class RoutingShadowLogicTest extends TestCase
         $this->assertTrue($c->awaiting_reply, 'the customer\'s question is unanswered (only a pending draft) but the chat left Waiting for reply');
 
         $settings = SalesAssistantSetting::current();
-        $this->assertNull(SalesAssistant::nudgeDue($c, $settings, now()->addHours($settings->remind_after_hours + 1)),
+        $this->assertNull(SalesAssistant::nudgeDue($c, $settings, now()->addHours(5)),
             'a "you have not answered us" reminder is due for a customer who is waiting for our answer');
         $this->assertNotSame('close', SalesAssistant::nudgeDue($c, $settings, now()->addHours($settings->close_after_hours + 1)),
             'an [Unfinished] "customer stopped answering" lead is due for a customer waiting for our answer');
@@ -171,8 +173,9 @@ class RoutingShadowLogicTest extends TestCase
         ];
         $this->bot(1, 'Printer ishlamayapti');
 
-        $this->assertSame(['Javohir yordam beradi.'], $this->sentTo('7001'));
-        $this->assertTrue(ChatConversation::sole()->awaiting_reply, 'the colleague hit the limit; the customer only got "Javohir will help" and is off Waiting for reply');
+        $this->assertSame([], $this->sentTo('7001'));
+        $this->assertTrue(ChatConversation::sole()->awaiting_reply);
+        $this->assertSame(['instruction', true], [AiShadowDraft::sole()->kind, AiShadowDraft::sole()->context['failed']], 'the consultant is told');
     }
 
     /** 5. A manager answers the customer directly: the pending shadow draft stays pending and can still be sent afterwards. */
@@ -203,26 +206,6 @@ class RoutingShadowLogicTest extends TestCase
 
         $this->assertSame(['Salom, men Javohir. Printer modeli?'], $this->sentTo('7001'));
         $this->assertNotSame('pending', AiShadowDraft::sole()->status, '"Javohir will help" is still waiting to be sent after Javohir already answered');
-    }
-
-    /** 7. Follow-up by a shadow employee: the draft is created, but the sales chat is told the assistant "could not write". */
-    public function test_shadow_follow_up_is_not_reported_as_failed(): void
-    {
-        $this->answers = [$this->answer(['reply' => 'Qanday etiketka kerak?'])];
-        $this->bot(1, 'Etiketka kerak');
-        $c = ChatConversation::sole();
-        $c->sales_state = ['cancelled_at' => now()->addMinute()->toIso8601String(), 'follow_up_at' => now()->addDays(14)->toIso8601String(), 'stage' => 'cancelled'] + $c->sales_state;
-        $c->save();
-        $this->setStatus('Malika', 'shadow');
-        Carbon::setTestNow(Carbon::parse('2026-12-08 10:00', 'Asia/Tashkent')); // Tuesday, working hours
-        $this->answers = [$this->answer(['reply' => 'Salom! Etiketka hali kerakmi?', 'stage' => 'need'])];
-
-        $this->assertTrue(app(SalesAssistant::class)->followUp($c->fresh()));
-
-        $this->assertSame('pending', AiShadowDraft::sole()->status);
-        $note = collect($this->sentTo('-100555'))->first(fn ($t) => str_contains($t, 'Offer follow-up'));
-        $this->assertStringNotContainsString('could not write', (string) $note, 'the follow-up waits as a shadow draft, yet the sales chat is told it failed');
-        $this->assertNotSame('failed', $c->fresh()->sales_state['follow_up_sent']);
     }
 
     /** 8. sendDraft ignores a switched-off Premium-account connection, which the staff reply refuses. */

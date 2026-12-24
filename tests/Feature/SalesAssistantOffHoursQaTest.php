@@ -4,11 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\AiEmployee;
 use App\Models\AiSandboxChat;
-use App\Models\AiShadowDraft;
 use App\Models\ChatConversation;
 use App\Models\InvoiceParserSetting;
 use App\Models\SalesAssistantSetting;
-use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramUser;
 use App\Models\User;
 use App\Services\SalesAssistant\SalesAssistant;
@@ -17,12 +15,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** QA: edge cases of the outside-working-hours note. */
 class SalesAssistantOffHoursQaTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -101,8 +100,8 @@ class SalesAssistantOffHoursQaTest extends TestCase
         $tz = 'Asia/Tashkent';
         $c = fn ($at) => $this->conv('7001', 'user', $at);
         $this->assertSame('now', SalesAssistant::decision($c('2026-11-24 17:59'), $s, Carbon::parse('2026-11-24 17:59:59', $tz)));
-        $this->assertSame('closed', SalesAssistant::decision($c('2026-11-24 18:00'), $s, Carbon::parse('2026-11-24 18:00:00', $tz)));
-        $this->assertSame('closed', SalesAssistant::decision($c('2026-11-24 08:59'), $s, Carbon::parse('2026-11-24 08:59:59', $tz)));
+        $this->assertFalse($s->isWorkingTime(Carbon::parse('2026-11-24 18:00:00', $tz)));
+        $this->assertFalse($s->isWorkingTime(Carbon::parse('2026-11-24 08:59:59', $tz)));
         $this->assertSame('now', SalesAssistant::decision($c('2026-11-24 09:00'), $s, Carbon::parse('2026-11-24 09:00:00', $tz)));
 
         $this->assertSame('2026-11-25 09:00', $s->nextOpening(Carbon::parse('2026-11-24 18:00', $tz))->format('Y-m-d H:i'));
@@ -156,8 +155,8 @@ class SalesAssistantOffHoursQaTest extends TestCase
         $this->actingAs($admin)->put(route('admin.sales-assistant.update'), $valid + ['off_hours_mode' => ''])->assertSessionHasErrors('off_hours_mode');
         $this->assertSame('silent', SalesAssistantSetting::current()->off_hours_mode);
         // Old input is kept after a failed save.
-        $this->actingAs($admin)->withSession(['_old_input' => ['off_hours_mode' => 'ai']])->get(route('admin.sales-assistant.edit'))
-            ->assertSee('<option value="ai" selected', false);
+        $this->actingAs($admin)->withSession(['_old_input' => ['off_hours_mode' => 'note']])->get(route('admin.sales-assistant.edit'))
+            ->assertSee('<option value="note" selected', false);
 
         $this->get(route('admin.sales-assistant.edit'))->assertOk(); // still signed in as admin
         auth()->logout();
@@ -172,76 +171,6 @@ class SalesAssistantOffHoursQaTest extends TestCase
         $this->botUpdate(1, 'Salom');
         $this->assertSame([], $this->toCustomer());
         $this->assertSame(0, $this->claudeCalls);
-    }
-
-    public function test_a_shadow_employee_still_sends_the_fixed_note(): void
-    {
-        AiEmployee::where('kind', 'sales')->whereIn('status', AiEmployee::ACTIVE)->update(['status' => 'shadow']);
-        $this->at('2026-11-24 20:00');
-        $this->botUpdate(1, 'Salom');
-        // Behaviour as implemented: the fixed note bypasses shadow mode (no draft, sent directly).
-        $this->assertCount(1, $this->toCustomer());
-        $this->assertSame(0, AiShadowDraft::count());
-    }
-
-    public function test_a_failed_send_is_not_retried_by_the_tick_and_not_marked_as_sent(): void
-    {
-        $this->at('2026-11-24 20:00');
-        $this->telegramFails = true;
-        $this->botUpdate(1, 'Salom');
-        $c = ChatConversation::where('channel', 'telegram')->sole();
-        $this->assertArrayNotHasKey('off_hours_until', $c->sales_state ?? []);
-        $this->assertSame(1, $c->sales_state['handled']);
-        $this->assertNull(collect($c->messages)->firstWhere('off_hours', true));
-
-        $this->telegramFails = false;
-        $before = count($this->toCustomer());
-        $this->artisan('sales:assistant-tick');
-        $this->artisan('sales:assistant-tick');
-        $this->assertCount($before, $this->toCustomer(), 'the tick does not retry a failed note');
-
-        // The next customer message gets the note (once).
-        $this->botUpdate(2, 'Salom?');
-        $this->botUpdate(3, 'Salom??');
-        $notes = collect(ChatConversation::where('channel', 'telegram')->sole()->messages)->where('off_hours', true);
-        $this->assertCount(1, $notes);
-    }
-
-    public function test_after_the_night_note_the_owner_still_gets_wait_minutes_in_the_morning(): void
-    {
-        TelegramBusinessConnection::create(['connection_id' => 'bc1', 'user_id' => '9000', 'user_chat_id' => '9000', 'name' => 'Aziz', 'is_enabled' => true, 'can_reply' => true]);
-        SalesAssistantSetting::current()->update(['wait_minutes' => 10]);
-        $this->at('2026-11-24 20:00');
-        $this->businessUpdate(1, 'Salom');
-        $this->assertCount(1, $this->toCustomer('7002'), 'the night note');
-
-        // Morning: the customer writes again before the owner answered. The owner should get wait_minutes first,
-        // as with any Premium-account chat the assistant is not talking in (the note is not a conversation).
-        $this->at('2026-11-25 10:00');
-        $this->businessUpdate(2, 'Javob bormi?');
-        $this->assertSame(0, $this->claudeCalls, 'the assistant answered at once in the morning: the night note counted as "the assistant is already talking", so the owner got no wait_minutes');
-        $this->assertCount(1, $this->toCustomer('7002'));
-    }
-
-    public function test_the_note_after_an_assistant_question_stops_reminder_and_unfinished_close(): void
-    {
-        $this->at('2026-11-24 17:30');
-        $this->botUpdate(1, 'Printer kerak');
-        $this->assertSame(1, $this->claudeCalls);
-        $c = ChatConversation::where('channel', 'telegram')->sole();
-        $this->assertSame('questions', $c->sales_state['stage']);
-
-        $this->at('2026-11-24 19:00');
-        $this->botUpdate(2, 'Xprinter 58mm');
-        $this->assertCount(2, $this->toCustomer());
-
-        // No reminder after the note; far later what was collected goes to the managers as an unfinished request.
-        $this->at('2026-11-25 10:00');
-        $c->refresh();
-        $this->assertNull(SalesAssistant::nudgeDue($c, SalesAssistantSetting::current()), 'no reminder after the note');
-        $this->assertTrue($c->awaiting_reply, 'it stays with the managers');
-        $this->at('2026-11-26 12:00');
-        $this->assertSame('close', SalesAssistant::nudgeDue($c, SalesAssistantSetting::current()));
     }
 
     public function test_the_sandbox_still_calls_claude_at_night(): void

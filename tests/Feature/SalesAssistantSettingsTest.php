@@ -8,11 +8,12 @@ use App\Models\TelegramUser;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 class SalesAssistantSettingsTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private function admin(): User
     {
@@ -35,9 +36,8 @@ class SalesAssistantSettingsTest extends TestCase
         $this->assertStringContainsString('Never give a price', $prompt);
         $this->assertStringContainsString('### Labels', $prompt);
         $this->assertStringContainsString("## Asl Belgi categories\n(empty — never state anything", $prompt);
-        $this->assertStringContainsString('stay silent', $prompt);
+        $this->assertStringContainsString('our consultant adds the fact', $prompt);
         $this->assertStringContainsString('Mon, Tue, Wed, Thu, Fri 09:00–18:00', $prompt);
-        $this->assertStringContainsString('5 minutes', $prompt);
     }
 
     public function test_pages_render_and_settings_save(): void
@@ -56,7 +56,7 @@ class SalesAssistantSettingsTest extends TestCase
         $this->assertSame(['on', 'off', [1, 2, 3, 4, 5]], [$s->bot_mode, $s->business_mode, $s->work_days]);
         $this->assertSame(['123456789', '@aziz_sales'], $s->employeeList());
 
-        $this->actingAs($admin)->put(route('admin.sales-assistant.update'), $this->valid(['bot_mode' => 'x', 'work_days' => [], 'work_end' => '08:00', 'close_after_hours' => 1, 'model' => 'gpt']))
+        $this->actingAs($admin)->put(route('admin.sales-assistant.update'), $this->valid(['bot_mode' => 'x', 'work_days' => [], 'work_end' => '08:00', 'close_after_hours' => 0, 'model' => 'gpt']))
             ->assertSessionHasErrors(['bot_mode', 'work_days', 'work_end', 'close_after_hours', 'model']);
 
         $this->actingAs(User::factory()->create(['is_admin' => false]))->get(route('admin.sales-assistant.edit'))->assertStatus(302);

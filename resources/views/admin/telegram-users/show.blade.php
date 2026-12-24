@@ -169,7 +169,7 @@
                     <p class="text-xs font-medium text-slate-600">Assignment — who this contact is</p>
                     @if ($user->contact_type === null)
                         <p class="text-xs rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2">
-                            Not assigned yet: the AI {{ $aiSettings->requiresAssignment() ? 'only greets them once and waits' : 'talks to them (assignment is not required in the settings)' }}.
+                            Not assigned yet: the consultant is asked in Telegram who they are and how to handle them.
                             @if ($suggested)<br><b>Suggested:</b> {{ \App\Models\TelegramUser::TYPES[$suggested[0]] }} — {{ $suggested[1] }}. <button type="button" @click="type = @js($suggested[0])" class="underline font-medium">Use it</button>, then Save.@endif
                         </p>
                     @endif
@@ -181,7 +181,7 @@
                                 <option value="{{ $value }}" @selected($type === $value)>{{ $label }}</option>
                             @endforeach
                         </select>
-                        <p class="text-xs text-slate-400 mt-1">Client: the AI team talks with them. Supplier: greeting only. Employee: the AI never writes to them.</p>
+                        <p class="text-xs text-slate-400 mt-1">Client: the AI prepares replies, the consultant approves them. Supplier and employee: the AI never writes to them.</p>
                         @error('contact_type')<p class="text-xs text-red-700 mt-1">{{ $message }}</p>@enderror
                     </div>
                     <div x-show="type === 'employee'" x-cloak>
@@ -220,6 +220,11 @@
                         <p class="text-xs text-slate-400 mt-1">Answers this client while the chat is with that agent's role; a draft agent never answers.</p>
                         @error('ai_employee_id')<p class="text-xs text-red-700 mt-1">{{ $message }}</p>@enderror
                     </div>
+                    <a href="{{ route('admin.client-reminders.index', ['user' => $user->id]) }}" class="inline-block text-xs underline text-slate-600">Plan a reminder</a>
+                    @if ($user->consultant_notes)
+                        <div class="text-xs text-slate-600"><p class="font-medium">What the consultant told the AI</p>
+                            <ul class="mt-1 space-y-1 list-disc pl-4">@foreach ($user->consultant_notes as $note)<li><span class="text-slate-400">{{ $note['at'] ?? '' }}</span> {{ $note['text'] ?? '' }}</li>@endforeach</ul></div>
+                    @endif
                     @if ($user->greeted_at)<p class="text-xs text-slate-400">Greeted {{ $user->greeted_at->setTimezone('Asia/Tashkent')->format('d.m.Y H:i') }}.</p>@endif
                 </div>
                 <button type="submit" class="w-full bg-slate-900 text-white text-sm font-medium rounded-lg px-4 py-2 hover:bg-slate-700 transition-colors">Save</button>
@@ -303,7 +308,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                     <a href="{{ route('admin.clients.show', $link->client) }}" class="font-medium text-slate-900 underline">{{ $link->client->name }}</a>
                     <span class="text-xs text-slate-500">{{ $link->client->inn ? 'INN '.$link->client->inn.' · ' : '' }}{{ $link->byManager() ? 'linked by a manager' : 'found by the AI' }}</span>
-                    @unless ($link->byManager())
+                    @unless ($link->byManager() && ! $link->byConsultant())
                         <form method="POST" action="{{ route('admin.companies.confirm-link', $link) }}">@csrf<button class="text-xs border border-slate-900 rounded px-2 py-0.5">Confirm</button></form>
                     @endunless
                     <form method="POST" action="{{ route('admin.companies.unlink', $link) }}" onsubmit="return confirm('Unlink?')">@csrf @method('DELETE')<button class="text-xs text-slate-500 underline">Unlink</button></form>

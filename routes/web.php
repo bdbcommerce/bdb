@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\ChatConversationController;
 use App\Http\Controllers\Admin\ChatLeadController;
 use App\Http\Controllers\Admin\ClientController;
 use App\Http\Controllers\Admin\ClientPersonController;
+use App\Http\Controllers\Admin\ClientReminderController;
 use App\Http\Controllers\Admin\ClientRequestController;
 use App\Http\Controllers\Admin\ColorThemeController;
 use App\Http\Controllers\Admin\CompanyController;
@@ -248,6 +249,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('ai-team/shadow', [AiShadowDraftController::class, 'index'])->name('ai-team.shadow');
         Route::post('ai-team/shadow/{draft}/send', [AiShadowDraftController::class, 'send'])->middleware('throttle:30,1')->name('ai-team.shadow.send');
         Route::post('ai-team/shadow/{draft}/discard', [AiShadowDraftController::class, 'discard'])->name('ai-team.shadow.discard');
+        Route::get('ai-team/reminders', [ClientReminderController::class, 'index'])->name('client-reminders.index');
+        Route::post('ai-team/reminders', [ClientReminderController::class, 'store'])->name('client-reminders.store');
+        Route::put('ai-team/reminders/{reminder}', [ClientReminderController::class, 'update'])->name('client-reminders.update');
+        Route::post('ai-team/reminders/{reminder}/cancel', [ClientReminderController::class, 'cancel'])->name('client-reminders.cancel');
         Route::get('ai-team/expert-questions', [ExpertQuestionController::class, 'index'])->name('expert-questions.index');
         Route::put('ai-team/expert-questions/{question}/approve', [ExpertQuestionController::class, 'approve'])->name('expert-questions.approve');
         Route::post('ai-team/expert-questions/{question}/cancel', [ExpertQuestionController::class, 'cancel'])->name('expert-questions.cancel');

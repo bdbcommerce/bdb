@@ -1,15 +1,15 @@
 @extends('admin.layout')
-@section('title', 'Shadow replies')
-@section('heading', 'AI Sales & Support Team — Shadow replies')
+@section('title', 'Replies to approve')
+@section('heading', 'AI Sales & Support Team — Replies to approve')
 
 @php use App\Models\AiShadowDraft; @endphp
 
 @section('content')
 <div class="w-full space-y-6">
     <p class="text-sm text-slate-600 max-w-3xl">
-        An AI employee in <span class="font-medium text-slate-800">Shadow</span> status answers real customers only through you: each reply waits here
-        (and on the conversation page) until a manager sends it — as written or edited — or discards it. When most replies go out unchanged,
-        the employee is ready to go <span class="font-medium text-slate-800">Live</span>.
+        Every reply the AI prepares waits for the consultant, who decides in Telegram. The same replies wait here (and on the conversation page):
+        send one as written or edited, or discard it and answer yourself. Agreed dates to write again are in
+        <a href="{{ route('admin.client-reminders.index') }}" class="underline">Reminders</a>.
     </p>
 
     <div class="grid gap-4 sm:grid-cols-3">
@@ -24,7 +24,7 @@
     </div>
 
     <section class="space-y-3" aria-labelledby="pending-h">
-        <h2 id="pending-h" class="text-sm font-semibold text-slate-900">Waiting for a manager ({{ $pending->count() }})</h2>
+        <h2 id="pending-h" class="text-sm font-semibold text-slate-900">Waiting for approval ({{ $pending->count() }})</h2>
         @forelse ($pending as $draft)
             <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
                 @if ($draft->conversation)
@@ -41,7 +41,7 @@
         <section class="bg-white border border-slate-200 rounded-xl overflow-x-auto" aria-labelledby="decided-h">
             <h2 id="decided-h" class="px-5 py-3 text-sm font-semibold text-slate-900 border-b border-slate-100">Recent decisions</h2>
             <table class="w-full text-sm">
-                <caption class="sr-only">Recent decisions on shadow replies</caption>
+                <caption class="sr-only">Recent decisions on AI replies</caption>
                 <thead class="text-xs text-slate-500 text-left"><tr><th class="px-5 py-2 font-medium">When</th><th class="px-3 py-2 font-medium">AI employee</th><th class="px-3 py-2 font-medium">Decision</th><th class="px-3 py-2 font-medium">AI wrote → sent</th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
                     @foreach ($decided as $d)

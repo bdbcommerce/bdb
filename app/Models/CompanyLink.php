@@ -31,6 +31,14 @@ class CompanyLink extends Model
         return $this->linked_by === 'manager';
     }
 
+    /** Confirmed by the consultant from Telegram: an admin still has to confirm it before it gives special prices. */
+    public const CONSULTANT = 'Consultant (Telegram)';
+
+    public function byConsultant(): bool
+    {
+        return $this->linked_by_name === self::CONSULTANT;
+    }
+
     /** The group's title: from the bot's chat list, else its latest recorded conversation. */
     public function groupTitle(): ?string
     {

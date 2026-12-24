@@ -12,12 +12,13 @@ use App\Services\Catalog\CatalogPrompt;
 use App\Services\SalesAssistant\SalesAssistantAi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** The PRODUCT CATALOG section of the sales assistant's prompt. */
 class CatalogPromptTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     /** @var list<array> what the fake Claude got */
     public array $calls = [];

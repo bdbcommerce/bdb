@@ -11,9 +11,16 @@
 @section('content')
 <div class="w-full space-y-6">
     <div class="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 space-y-2">
-        <p><b class="text-slate-900">What it does.</b> The sales assistant talks with new and returning customers step by step, in the language they start in: it understands their business and what they need, asks the questions for each product (<a href="{{ route('admin.sales-knowledge.index') }}" class="underline">Knowledge</a>), collects name, surname, phone and city, sends a summary to confirm and hands the request to a manager. It never gives prices, stock or delivery dates and never invents facts.</p>
-        <p>In the <b>bot chat</b> it answers at once. In <b>Premium-account (Business) chats</b> it waits for a manager first during working hours and stops as soon as a manager writes. Outside working hours it follows the setting below (by default: the working hours once, then silence).</p>
-        <p>It answers only from <a href="{{ route('admin.sales-knowledge.index') }}" class="underline">Knowledge</a> and the website's own data (company, brands, industries, knowledge base, articles). When it does not know, it stays <b>silent</b> and the question goes to the Telegram group set as the source chat in Invoice parser → Settings. Confirmed requests go to the sales chat and Chat leads.</p>
+        <p><b class="text-slate-900">What it does.</b> For every customer message the AI reads the earlier conversations, finds related questions and prepares an answer. The <b>consultant</b> gets it in the bot chat and sends it, corrects it (text or voice) or answers personally. <b>Nothing the AI writes reaches a customer without this approval.</b> For a new customer the AI first asks the consultant how to handle them.</p>
+        <p>Step by step it collects a picture of the customer's business — company, INN, location, VAT, what they produce, what they buy and what we can offer. The consultant confirms the facts before they are saved in <a href="{{ route('admin.clients.index') }}" class="underline">Companies</a>. When a customer wants to be contacted later, a <a href="{{ route('admin.client-reminders.index') }}" class="underline">reminder</a> is planned.</p>
+        @php $consultantId = \App\Services\SalesAssistant\ConsultantDesk::consultantId(); $consultant = $consultantId ? \App\Models\TelegramUser::where('telegram_id', $consultantId)->first() : null; @endphp
+        @if (! $consultantId)
+            <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2"><b>No consultant is set:</b> the AI prepares and sends nothing. Put the person's Telegram ID in <code>TELEGRAM_CONSULTANT_ID</code> in .env.</p>
+        @elseif (! $consultant?->bot_chat_at)
+            <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2"><b>Consultant {{ $consultantId }}</b> has not opened the bot yet: ask them to press /start, or the cards cannot reach them.</p>
+        @else
+            <p>Consultant: <b class="text-slate-900">{{ $consultant->displayName() ?? $consultantId }}</b> ({{ $consultantId }}, TELEGRAM_CONSULTANT_ID in .env).</p>
+        @endif
     </div>
 
     <form method="POST" action="{{ route('admin.sales-assistant.update') }}" class="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
@@ -59,7 +66,7 @@
                         <option value="{{ $value }}" @selected(old('off_hours_mode', $settings->offHoursMode()) === $value)>{{ $name }}</option>
                     @endforeach
                 </select>
-                <p class="text-xs text-slate-400 mt-1"><b class="font-medium">Answer fully</b> — the AI talks and takes orders at night too; a special price, delivery date, invoice or call is collected and left for a manager to confirm when the office opens. <b class="font-medium">Note</b> — sent once per closed period in the customer's language (e.g. “{{ $settings->offHoursNote('en') }}”); later messages get no reply and stay in Waiting for reply.</p>
+                <p class="text-xs text-slate-400 mt-1">The note is sent once per closed period in the customer's language, e.g. “{{ $settings->offHoursNote('en') }}”. It is the only text sent without the consultant.</p>
                 @error('off_hours_mode')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
             </div>
             <div class="max-w-xl">
@@ -78,14 +85,11 @@
 
         <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             @foreach ([
-                $num('wait_minutes', 'Wait for a manager (minutes)', 'Business chats, working hours: the assistant answers when no manager has answered the customer in this time.', 0, 120),
-                $num('remind_after_hours', 'Reminder after (hours)', 'One friendly reminder when the customer stops answering mid-way (working hours only).', 1, 48),
                 $num('close_after_hours', 'Close incomplete after (hours)', 'The request closes as incomplete; the manager still gets what was collected.', 1, 168),
-                $num('follow_up_days', 'Offer again after (days)', 'When a customer cancelled but agreed to hear from us later.', 1, 90),
+                $num('follow_up_days', 'Remind later after (days)', 'When a customer agreed to hear from us later without naming a day. The consultant approves the message.', 1, 90),
                 $num('expert_remind_minutes', 'Expert reminder after (minutes)', 'An expert who has not answered the AI\'s question gets one reminder (working time only).', 5, 480) + ['value' => $settings->expertRemindMinutes()],
                 $num('expert_escalate_minutes', 'To the main admin after (minutes)', 'Still no answer: the question goes to the main admin (working time only).', 10, 960) + ['value' => $settings->expertEscalateMinutes()],
                 $num('lead_remind_minutes', 'Request not taken — remind after (minutes)', 'Nobody tapped "I take it" (or marked it handled): the main admin is reminded in the bot (working time only).', 5, 480) + ['value' => $settings->leadRemindMinutes()],
-                $num('draft_nudge_days', 'Draft order reminder after (days)', 'A customer left a draft order: the AI writes once to continue it (working hours). 0 = off.', 0, 60) + ['value' => $settings->draftNudgeDays()],
                 $num('large_order_sum', 'Large order from (sum)', 'Catalog prices × quantity: from this total the AI confirms the request and hands it to a manager at once. 0 = off.', 0, 100000000000) + ['value' => $settings->largeOrderSum()],
             ] as $f)
                 <div>
@@ -117,49 +121,7 @@
         </div>
 
         <fieldset class="border-t border-slate-100 pt-6 space-y-4">
-            <legend class="text-sm font-semibold text-slate-900">Assignment &amp; greeting</legend>
-            <input type="hidden" name="greeting_section" value="1">
-            <div class="grid gap-5 sm:grid-cols-2">
-                <div>
-                    <label for="require_assignment" class="block text-sm font-medium text-slate-700 mb-1">Talk only with assigned clients</label>
-                    <select id="require_assignment" name="require_assignment" class="{{ $input }}">
-                        <option value="1" @selected((string) old('require_assignment', (int) $settings->requiresAssignment()) === '1')>On — others get the greeting once, then silence</option>
-                        <option value="0" @selected((string) old('require_assignment', (int) $settings->requiresAssignment()) === '0')>Off — talk with everyone except employees</option>
-                    </select>
-                    <p class="text-xs text-slate-400 mt-1">Set the type on the contact's page (Customers → Contacts → Not assigned). The sales chat is asked once for every new contact.</p>
-                </div>
-                <div>
-                    <label for="new_contact_mode" class="block text-sm font-medium text-slate-700 mb-1">New contact</label>
-                    @php $newMode = (string) old('new_contact_mode', $settings->newContactMode()); @endphp
-                    <select id="new_contact_mode" name="new_contact_mode" class="{{ $input }}">
-                        @foreach (\App\Models\SalesAssistantSetting::NEW_CONTACT_MODES as $value => [$label])
-                            <option value="{{ $value }}" @selected($newMode === $value)>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                    <ul class="text-xs text-slate-400 mt-1 space-y-0.5">
-                        @foreach (\App\Models\SalesAssistantSetting::NEW_CONTACT_MODES as [$label, $help])
-                            <li><span class="font-medium text-slate-500">{{ $label }}:</span> {{ $help }}</li>
-                        @endforeach
-                    </ul>
-                    @error('new_contact_mode')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
-                </div>
-                <fieldset>
-                    <legend class="block text-sm font-medium text-slate-700 mb-1">Greet new contacts in</legend>
-                    @php $greetIn = (array) old('greeting_channels', $settings->greetingChannels()); @endphp
-                    @foreach (\App\Models\SalesAssistantSetting::GREETING_CHANNELS as $value => $label)
-                        <label class="flex items-center gap-2 text-sm text-slate-700 py-0.5">
-                            <input type="checkbox" name="greeting_channels[]" value="{{ $value }}" @checked(in_array($value, $greetIn, true)) class="rounded border-slate-300"> {{ $label }}
-                        </label>
-                    @endforeach
-                    <p class="text-xs text-slate-400 mt-1">Premium-account chats include your personal contacts: untick it if the account is also used privately.</p>
-                </fieldset>
-            </div>
-            <div>
-                <label for="greeting_prompt" class="block text-sm font-medium text-slate-700 mb-1">Greeting prompt</label>
-                <textarea id="greeting_prompt" name="greeting_prompt" rows="9" maxlength="8000" class="{{ $input }} font-mono text-xs">{{ old('greeting_prompt', $settings->greetingPromptText()) }}</textarea>
-                <p class="text-xs text-slate-400 mt-1">How the AI greets a contact who is not assigned yet (and suppliers): one message in their language that presents the company. Empty = the default text. If the message continues an earlier talk the AI cannot see, it stays silent.</p>
-                @error('greeting_prompt')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
-            </div>
+            <legend class="text-sm font-semibold text-slate-900">Employees</legend>
             <div class="max-w-md">
                 <label for="employee_roles" class="block text-sm font-medium text-slate-700 mb-1">Employee roles (one per line)</label>
                 <textarea id="employee_roles" name="employee_roles" rows="6" maxlength="2000" class="{{ $input }}">{{ old('employee_roles', implode("\n", $settings->employeeRoles())) }}</textarea>

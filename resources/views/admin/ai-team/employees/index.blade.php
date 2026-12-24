@@ -11,7 +11,7 @@
             <span class="font-medium text-slate-800">the employee's card and published prompt</span> →
             for the sales consultant, your <a href="{{ route('admin.sales-assistant.prompt') }}" class="underline">sales playbook</a>, working hours and knowledge.
             A chat starts with the sales consultant, who hands it to <span class="font-medium text-slate-800">technical support</span> or the <span class="font-medium text-slate-800">service desk</span> when the question is theirs.
-            <span class="font-medium text-slate-800">Live</span> employees answer; <span class="font-medium text-slate-800">Shadow</span> employees only draft replies for a manager to send.
+            <span class="font-medium text-slate-800">Live</span> and <span class="font-medium text-slate-800">Shadow</span> employees both prepare replies; every reply waits for the consultant's approval.
         </p>
         <div class="flex flex-wrap gap-2">
             @foreach ($templates as $key => $t)

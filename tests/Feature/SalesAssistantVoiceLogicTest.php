@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -23,7 +24,7 @@ use Tests\TestCase;
  */
 class SalesAssistantVoiceLogicTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -157,33 +158,6 @@ class SalesAssistantVoiceLogicTest extends TestCase
         $this->assertTrue($this->sawTranscript(), 'The Premium-chat voice was transcribed (paid) but no turn ever saw its text.');
     }
 
-    /**
-     * Voice reading × off-hours "silent" mode. Before the change every bot-chat voice reached the sales chat. Now a
-     * read voice is not forwarded, and in silent mode nobody answers it: it only waits in the admin panel.
-     */
-    public function test_conflict_a_read_voice_is_not_forwarded_when_the_assistant_stays_silent_off_hours(): void
-    {
-        SalesAssistantSetting::current()->update(['work_start' => '00:00', 'work_end' => '00:00', 'off_hours_mode' => 'silent']);
-
-        $this->bot(1, $this->voice());
-
-        $this->assertSame([], $this->calls, 'silent mode: no Claude turn');
-        $this->assertSame(1, $this->hits('/forwardMessage'), 'Nobody answers this voice: it must still reach the sales chat (it was transcribed and paid for instead).');
-    }
-
-    /** Voice reading × "unknown beginning": the session is left to the managers, the voice is read but not forwarded. */
-    public function test_conflict_a_read_voice_is_not_forwarded_when_the_beginning_is_unknown(): void
-    {
-        $this->bot(10, ['text' => 'Salom']);
-        $calls = count($this->calls);
-        // A reply to message 3, from before our records (the first recorded ID in this chat is 10).
-        $this->bot(11, $this->voice() + ['reply_to_message' => ['message_id' => 3]]);
-
-        $this->assertCount($calls, $this->calls, 'unknown beginning: the assistant is silent');
-        $this->assertNotEmpty(ChatConversation::sole()->sales_state['context_unknown'] ?? null);
-        $this->assertSame(1, $this->hits('/forwardMessage'), 'The assistant left the chat to the managers, but the voice was not forwarded to them.');
-    }
-
     /** Voice reading × a failed Claude turn: failed turns are never retried (handled), and the voice was not forwarded. */
     public function test_conflict_a_read_voice_is_lost_for_the_sales_chat_when_claude_fails(): void
     {
@@ -234,34 +208,6 @@ class SalesAssistantVoiceLogicTest extends TestCase
     }
 
     // ------------------------------------------------------------------ checked and consistent (these pass)
-
-    public function test_the_tick_answers_a_premium_voice_after_the_managers_wait_from_its_text(): void
-    {
-        $this->premium(1, $this->voice());
-
-        $conversation = ChatConversation::sole();
-        $this->assertSame([], $this->calls, 'working hours: the manager gets wait_minutes first');
-        $this->assertSame('Zebra printer narxi qancha', $conversation->messages[0]['content']);
-        $this->assertTrue($conversation->awaiting_reply, 'a read voice still waits for a reply');
-
-        $this->travel(SalesAssistantSetting::current()->wait_minutes + 1)->minutes();
-        Artisan::call('sales:assistant-tick');
-
-        $this->assertTrue($this->sawTranscript());
-        $this->assertFalse(ChatConversation::sole()->awaiting_reply);
-    }
-
-    public function test_a_voice_the_manager_answers_first_is_not_answered_again(): void
-    {
-        $this->premium(1, $this->voice());
-        $this->update(['update_id' => 2001, 'business_message' => ['message_id' => 2, 'date' => now()->getTimestamp(), 'business_connection_id' => 'bc1',
-            'chat' => ['id' => 7001, 'type' => 'private'], 'from' => ['id' => 9000, 'first_name' => 'Aziz'], 'text' => 'Hozir aytaman']]);
-        $this->travel(SalesAssistantSetting::current()->wait_minutes + 1)->minutes();
-        Artisan::call('sales:assistant-tick');
-
-        $this->assertSame([], $this->calls);
-        $this->assertFalse(ChatConversation::sole()->awaiting_reply);
-    }
 
     public function test_bot_and_premium_chats_share_the_customers_hourly_counter_and_one_conversation(): void
     {

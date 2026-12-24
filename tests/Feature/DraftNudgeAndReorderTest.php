@@ -9,7 +9,6 @@ use App\Models\OrderMonth;
 use App\Models\SalesAssistantSetting;
 use App\Models\TelegramUser;
 use App\Services\SalesAssistant\OrderBook;
-use App\Services\SalesAssistant\SalesAssistant;
 use App\Services\SalesAssistant\SalesAssistantAi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -73,48 +72,6 @@ class DraftNudgeAndReorderTest extends TestCase
     {
         return Http::recorded(fn (Request $r) => str_contains($r->url(), '/sendMessage'))->map(fn ($p) => $p[0]->data())
             ->filter(fn ($m) => (string) ($m['chat_id'] ?? '') === '7001')->values()->all();
-    }
-
-    public function test_a_quiet_draft_gets_one_reminder_after_3_days(): void
-    {
-        $this->assertFalse(app(SalesAssistant::class)->draftNudge($this->draftAged(2)));
-        Order::query()->delete();
-        TelegramUser::query()->delete();
-        ChatConversation::query()->delete();
-
-        $draft = $this->draftAged(3);
-        $this->artisan('sales:assistant-tick')->assertSuccessful();
-        $this->assertCount(1, $this->toCustomer());
-        $this->assertStringContainsString('started an order 3 days ago', end($this->calls));
-        $this->assertNotNull($draft->refresh()->nudged_at);
-
-        $this->artisan('sales:assistant-tick')->assertSuccessful();
-        $this->assertCount(1, $this->toCustomer()); // once
-    }
-
-    public function test_no_reminder_when_off_out_of_hours_or_someone_wrote_since(): void
-    {
-        $draft = $this->draftAged(4, [['role' => 'admin', 'content' => 'Taklif yubordim', 'at' => now()->subDay()->toIso8601String(), 'message_id' => 3]]);
-        $this->assertFalse(app(SalesAssistant::class)->draftNudge($draft));
-        $this->assertSame([], $this->toCustomer());
-
-        Order::whereKey($draft->id)->update(['nudged_at' => null]);
-        SalesAssistantSetting::current()->update(['draft_nudge_days' => 0]);
-        $this->assertFalse(app(SalesAssistant::class)->draftNudge($draft->refresh()));
-
-        SalesAssistantSetting::current()->update(['draft_nudge_days' => 3]);
-        Carbon::setTestNow(Carbon::parse('2026-11-24 21:00', 'Asia/Tashkent'));
-        $this->assertFalse(app(SalesAssistant::class)->draftNudge($draft->refresh()));
-        $this->assertNull($draft->refresh()->nudged_at); // still due tomorrow morning
-    }
-
-    public function test_no_reminder_when_the_request_went_to_a_manager(): void
-    {
-        $draft = $this->draftAged(5);
-        $draft->conversation->update(['sales_state' => ['handled' => 2, 'stage' => 'handed_over']]);
-        $this->assertFalse(app(SalesAssistant::class)->draftNudge($draft->refresh()));
-        $this->assertSame([], $this->toCustomer());
-        $this->assertSame([], $this->calls);
     }
 
     public function test_a_steady_reorder_that_is_overdue_gives_one_hint_to_the_sales_chat(): void

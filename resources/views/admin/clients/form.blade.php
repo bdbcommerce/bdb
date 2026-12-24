@@ -30,6 +30,20 @@
                     @foreach (\App\Models\Client::STATUSES as $k => $label)<option value="{{ $k }}" @selected(old('status', $client->status) === $k)>{{ $label }}</option>@endforeach
                 </select></label>
         </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-sm"><span class="text-slate-600">VAT</span>
+                <select name="vat_status" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                    <option value="">Unknown</option>
+                    @foreach (\App\Models\Client::VAT as $k => $label)<option value="{{ $k }}" @selected(old('vat_status', $client->vat_status) === $k)>{{ $label }}</option>@endforeach
+                </select></label>
+            <label class="block text-sm"><span class="text-slate-600">VAT number</span>
+                <input name="vat_number" type="text" inputmode="numeric" maxlength="20" value="{{ old('vat_number', $client->vat_number) }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                @error('vat_number')<span class="block text-xs text-red-700 mt-1">Digits only.</span>@enderror</label>
+        </div>
+        @foreach (['produces' => 'What they produce', 'buys' => 'Which of our products they buy or use', 'offer_ideas' => 'What we can offer them'] as $field => $label)
+            <label class="block text-sm"><span class="text-slate-600">{{ $label }}</span>
+                <textarea name="{{ $field }}" rows="2" maxlength="1000" class="mt-1 w-full rounded-lg border-slate-300 text-sm">{{ old($field, $client->$field) }}</textarea></label>
+        @endforeach
         <label class="block text-sm"><span class="text-slate-600">Installed equipment — one item per line (model, quantity, year, warranty)</span>
             <textarea name="installed" rows="4" maxlength="3000" class="mt-1 w-full rounded-lg border-slate-300 text-sm">{{ old('installed', $client->installed) }}</textarea></label>
         <label class="block text-sm"><span class="text-slate-600">Consumables (what and how often)</span>

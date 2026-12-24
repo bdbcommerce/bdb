@@ -18,12 +18,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Expert questions: the AI asks employees in the bot chat, one at a time; answers reach the customer and become knowledge drafts. */
 class ExpertDeskTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     /** @var list<array{system: string, data: string}> */
     public array $calls = [];
@@ -146,18 +147,8 @@ class ExpertDeskTest extends TestCase
         $this->assertSame("xq:{$q->id}:accept", $toExpert[0]['data']['reply_markup']['inline_keyboard'][0][0]['callback_data']);
         $this->assertSame([], $this->to('-1003333333333'), 'not the source group');
         $this->assertSame([], $this->to(502), 'another department gets nothing');
-        $this->assertStringContainsString('Specialists: available — departments: Sales, Service', $this->calls[0]['data']);
+        $this->assertStringContainsString('Specialists our consultant can ask — departments: Sales, Service', $this->calls[0]['data']);
         $this->assertStringContainsString('Уточню', $this->to(7001)[0]['data']['text'], 'the customer is told once');
-    }
-
-    public function test_without_experts_the_source_group_gets_it_as_before(): void
-    {
-        $this->answers = [$this->unknown('Q?', 'topic a') + ['reply' => '']];
-        $this->customerWrites(7001, 'Savol?');
-
-        $this->assertSame(0, ExpertQuestion::count());
-        $this->assertCount(1, $this->to('-1003333333333'));
-        $this->assertStringNotContainsString('Specialists: available', $this->calls[0]['data']);
     }
 
     public function test_accepting_the_ai_idea_answers_the_customer_and_drafts_knowledge(): void
@@ -286,14 +277,13 @@ class ExpertDeskTest extends TestCase
     public function test_outside_working_hours_questions_wait_for_the_morning(): void
     {
         $this->travelTo(Carbon::parse('2026-11-23 20:00', 'Asia/Tashkent'));
-        SalesAssistantSetting::current()->update(['off_hours_mode' => 'ai']);
+        SalesAssistantSetting::current()->update(['off_hours_mode' => 'note']);
         $this->expert(501, 'Service');
         $this->answers = [$this->unknown('Q?', 'topic')];
         $this->customerWrites(7001, 'Savol');
 
         $this->assertSame('queued', ExpertQuestion::sole()->status);
         $this->assertSame([], $this->to(501));
-        $this->assertStringContainsString('they answer in working hours, next from Tue 24.11 09:00', $this->calls[0]['data']);
 
         $this->travelTo(Carbon::parse('2026-11-24 09:01', 'Asia/Tashkent'));
         app(ExpertDesk::class)->tick();
@@ -434,16 +424,6 @@ class ExpertDeskTest extends TestCase
 
         $this->assertSame($admin->id, ExpertQuestion::sole()->expert_id);
         $this->assertSame([], $this->to(501));
-    }
-
-    public function test_nobody_reachable_means_the_old_group_note(): void
-    {
-        $this->expert(501, 'Service', ['bot_chat_at' => null]);
-        $this->answers = [$this->unknown('Q?', 'topic') + ['reply' => '']];
-        $this->customerWrites(7001, 'Savol');
-
-        $this->assertSame(0, ExpertQuestion::count());
-        $this->assertCount(1, $this->to('-1003333333333'));
     }
 
     public function test_keep_it_after_choosing_a_transfer_lets_the_expert_answer(): void

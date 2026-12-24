@@ -68,6 +68,9 @@
                     <p class="text-xs font-medium text-slate-900">Installed equipment</p>
                     @forelse ($client->installedItems() as $item)<p class="text-slate-700">{{ $item }}</p>@empty<p class="text-slate-500">Nothing recorded</p>@endforelse
                 </div>
+                @foreach (['VAT' => trim((\App\Models\Client::VAT[$client->vat_status] ?? '').' '.$client->vat_number), 'Produces' => $client->produces, 'Buys from us' => $client->buys, 'We can offer' => $client->offer_ideas] as $label => $value)
+                    <div><p class="text-xs font-medium text-slate-900">{{ $label }}</p><p class="text-slate-700 whitespace-pre-line">{{ $value ?: '—' }}</p></div>
+                @endforeach
                 <div><p class="text-xs font-medium text-slate-900">Consumables</p><p class="text-slate-700 whitespace-pre-line">{{ $client->consumables ?: '—' }}</p></div>
                 <div><p class="text-xs font-medium text-slate-900">Notes for the AI team</p><p class="text-slate-700 whitespace-pre-line">{{ $client->notes ?: '—' }}</p></div>
             </div>
@@ -88,7 +91,7 @@
                         @endif
                         <span class="text-xs text-slate-500"> · {{ CompanyLink::BY[$link->linked_by] ?? $link->linked_by }}{{ $link->linked_by_name ? ' ('.$link->linked_by_name.')' : '' }}, {{ $link->created_at->format('d.m.Y') }}</span>
                     </span>
-                    @if (! $link->byManager())
+                    @if (! $link->byManager() || $link->byConsultant())
                         <form method="POST" action="{{ route('admin.companies.confirm-link', $link) }}">@csrf<button class="text-xs border border-slate-900 rounded-lg px-2.5 py-1 hover:bg-slate-50" title="The company's price type then applies to this contact">Confirm</button></form>
                     @endif
                     <form method="POST" action="{{ route('admin.companies.unlink', $link) }}" onsubmit="return confirm('Unlink?')">@csrf @method('DELETE')<button class="text-xs text-slate-500 underline hover:text-red-700">Unlink</button></form>

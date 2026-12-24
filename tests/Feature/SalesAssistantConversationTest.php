@@ -8,18 +8,18 @@ use App\Models\InvoiceParserSetting;
 use App\Models\SalesAssistantSetting;
 use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramUser;
-use App\Services\SalesAssistant\SalesAssistant;
 use App\Services\SalesAssistant\SalesAssistantAi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** The sales assistant in the bot chat and in Premium-account chats; Claude is faked, Telegram is Http::fake. */
 class SalesAssistantConversationTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -134,24 +134,6 @@ class SalesAssistantConversationTest extends TestCase
         $this->assertSame(1, ChatLead::count());
     }
 
-    public function test_unknown_question_is_silent_to_the_customer_and_goes_to_the_source_group_once(): void
-    {
-        $this->answers = [$this->answer(['reply' => '', 'unknown_question' => 'Does the XYZ-900 print on <foil>?'])];
-        $this->botUpdate(1, ['text' => 'XYZ-900 folga chop etadimi?']);
-        $this->botUpdate(2, ['text' => '???']);
-
-        $this->assertSame([], array_values(array_filter($this->sent(), fn ($m) => (string) $m['chat_id'] === '7001')), 'silent');
-        $toGroup = array_values(array_filter($this->sent(), fn ($m) => (string) $m['chat_id'] === self::GROUP));
-        $this->assertCount(1, $toGroup, 'the same question once');
-        $this->assertStringContainsString('&lt;foil&gt;', $toGroup[0]['text']);
-        $this->assertStringContainsString('Open the chat', $toGroup[0]['text']);
-
-        // A silent turn is never asked again by the every-minute check.
-        $calls = count($this->calls);
-        $this->artisan('sales:assistant-tick')->assertSuccessful();
-        $this->assertCount($calls, $this->calls);
-    }
-
     public function test_employees_get_nothing_and_switched_off_falls_back_to_recording(): void
     {
         TelegramUser::create(['telegram_id' => '7001', 'is_employee' => true]);
@@ -186,40 +168,6 @@ class SalesAssistantConversationTest extends TestCase
         $this->assertStringNotContainsString('sk-ant-test', $alert['text']);
     }
 
-    public function test_business_chat_waits_for_a_manager_in_working_hours_then_answers_as_the_account(): void
-    {
-        TelegramBusinessConnection::create(['connection_id' => 'bc1', 'user_id' => '9000', 'user_chat_id' => '9000', 'name' => 'Aziz', 'is_enabled' => true, 'can_reply' => true]);
-        Carbon::setTestNow(Carbon::parse('2026-11-23 10:00', 'Asia/Tashkent')); // Monday
-        $this->answers = [$this->answer(['reply' => 'Salom! Sizga qanday yordam bera olaman?'])];
-
-        $this->businessUpdate(1, ['text' => 'Salom, skaner kerak']);
-        $this->assertSame([], $this->calls, 'a manager gets 5 minutes first');
-
-        Carbon::setTestNow(now()->addMinutes(3));
-        $this->artisan('sales:assistant-tick');
-        $this->assertSame([], $this->calls);
-
-        Carbon::setTestNow(now()->addMinutes(3));
-        $this->artisan('sales:assistant-tick');
-        $this->assertCount(1, $this->calls);
-        $reply = collect($this->sent())->first(fn ($m) => ($m['business_connection_id'] ?? null) === 'bc1');
-        $this->assertSame('Salom! Sizga qanday yordam bera olaman?', $reply['text']);
-
-        // The assistant is now talking: the next customer message is answered at once.
-        $this->businessUpdate(2, ['text' => 'Simsiz']);
-        $this->assertCount(2, $this->calls);
-
-        // The manager writes: the assistant stops; the customer answers; it waits again.
-        $this->businessUpdate(3, ['text' => 'Men Aziz, hozir yordam beraman'], from: 9000);
-        $this->businessUpdate(4, ['text' => 'Yaxshi']);
-        $this->assertCount(2, $this->calls);
-        Carbon::setTestNow(now()->addMinutes(6));
-        $this->artisan('sales:assistant-tick');
-        $this->assertCount(3, $this->calls);
-        $this->assertStringContainsString('"from":"Manager (Premium account)","text":"Men Aziz', $this->calls[2]['data']);
-        Carbon::setTestNow();
-    }
-
     public function test_business_chat_outside_working_hours_answers_at_once_and_needs_can_reply(): void
     {
         $connection = TelegramBusinessConnection::create(['connection_id' => 'bc1', 'user_id' => '9000', 'user_chat_id' => '9000', 'name' => 'Aziz', 'is_enabled' => true, 'can_reply' => false]);
@@ -234,21 +182,5 @@ class SalesAssistantConversationTest extends TestCase
         $this->assertCount(1, $this->calls);
         $this->assertStringContainsString('outside working hours', $this->calls[0]['data']);
         Carbon::setTestNow();
-    }
-
-    public function test_decision_rules(): void
-    {
-        $s = SalesAssistantSetting::current();
-        $at = Carbon::parse('2026-11-23 10:00', 'Asia/Tashkent');
-        $c = fn (string $channel, array $roles, array $state = []) => new ChatConversation(['channel' => $channel, 'sales_state' => $state,
-            'messages' => array_map(fn ($r) => ['role' => $r, 'content' => 'x', 'at' => $at->copy()->subMinutes(10)->toIso8601String()], $roles)]);
-
-        $this->assertSame('no', SalesAssistant::decision($c('telegram', ['user', 'assistant']), $s, $at));
-        $this->assertSame('now', SalesAssistant::decision($c('telegram', ['user']), $s, $at));
-        $this->assertSame('now', SalesAssistant::decision($c('business', ['user']), $s, $at), 'waited 10 minutes');
-        $this->assertSame('wait', SalesAssistant::decision($c('business', ['user']), $s, $at->copy()->subMinutes(8)));
-        $this->assertSame('now', SalesAssistant::decision($c('business', ['user', 'bot', 'user']), $s, $at->copy()->subMinutes(9)));
-        $this->assertSame('wait', SalesAssistant::decision($c('telegram', ['user', 'admin', 'user']), $s, $at->copy()->subMinutes(8)));
-        $this->assertSame('no', SalesAssistant::decision($c('telegram', ['user'], ['handled' => 1]), $s, $at), 'already seen');
     }
 }

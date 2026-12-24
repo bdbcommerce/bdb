@@ -43,8 +43,8 @@
         <env name="UZQR_FISCAL_MODULE" value="" force="true"/>
         <env name="TELEGRAM_BOT_REPLIES" value="true" force="true"/>
         <env name="SALES_ASSISTANT_MODE" value="off" force="true"/>
-        <env name="SALES_OFF_HOURS" value="ai" force="true"/>
-        <env name="SALES_REQUIRE_ASSIGNMENT" value="false" force="true"/>
+        <env name="SALES_OFF_HOURS" value="silent" force="true"/>
+        <env name="TELEGRAM_CONSULTANT_ID" value="" force="true"/>
         <env name="AI_DEFAULT_PROVIDER" value="gemini" force="true"/>
         <env name="GEMINI_API_KEY" value="" force="true"/>
         <env name="GROQ_API_KEY" value="" force="true"/>

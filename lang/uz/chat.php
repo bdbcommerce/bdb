@@ -74,8 +74,6 @@ return [
     'sales_off_hours' => 'Xabaringiz uchun rahmat! 🙏 Hozir ofis ishlamaydi. Ish vaqti: :hours (Toshkent vaqti). Xabaringiz saqlandi — menejer :when soat :time dan javob beradi. Barcha talablaringizni hozir yozib qoldirishingiz mumkin — ish vaqtida birinchi navbatda ko‘rib chiqamiz.',
     'sales_holiday' => 'Bugun bayram kuni — ofis ishlamaydi.',
     'sales_holiday_named' => 'Bugun ofis ishlamaydi: :holiday.',
-    'sales_greeting' => 'Assalomu alaykum! 👋 :company ga yozganingiz uchun rahmat — Oʻzbekistonda shtrix-kod skanerlari, yorliq printerlari, yorliqlar va ribbonlar, maʼlumot yigʻish terminallari va markirovka. Menejer tez orada siz bilan bogʻlanadi va savolingizga yordam beradi.',
-    'sales_greeting_hours' => 'Ish vaqtimiz: :hours (Toshkent vaqti).',
     'sales_today' => 'bugun',
     'sales_tomorrow' => 'ertaga',
     'sales_on_day' => [1 => 'dushanba kuni', 2 => 'seshanba kuni', 3 => 'chorshanba kuni', 4 => 'payshanba kuni', 5 => 'juma kuni', 6 => 'shanba kuni', 7 => 'yakshanba kuni'],

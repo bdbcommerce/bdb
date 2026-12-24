@@ -73,7 +73,7 @@ class ClientController extends Controller
 
     private function validated(Request $request, ?Client $client = null): array
     {
-        foreach (['installed', 'consumables', 'notes'] as $k) {
+        foreach (['installed', 'consumables', 'notes', 'produces', 'buys', 'offer_ideas'] as $k) {
             if (is_string($request->input($k))) {
                 $request->merge([$k => str_replace(["\r\n", "\r"], "\n", $request->input($k))]);
             }
@@ -97,6 +97,11 @@ class ClientController extends Controller
             'installed' => ['nullable', 'string', 'max:3000'],
             'consumables' => ['nullable', 'string', 'max:1000'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'vat_status' => ['nullable', Rule::in(array_keys(Client::VAT))],
+            'vat_number' => ['nullable', 'string', 'max:20', 'regex:/^\d+$/'],
+            'produces' => ['nullable', 'string', 'max:1000'],
+            'buys' => ['nullable', 'string', 'max:1000'],
+            'offer_ideas' => ['nullable', 'string', 'max:1000'],
         ], ['inn.regex' => 'The INN is digits only.', 'inn.unique' => 'Another company has this INN.']);
     }
 

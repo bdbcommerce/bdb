@@ -9,7 +9,6 @@ use App\Models\SalesAssistantSetting;
 use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramUser;
 use App\Models\User;
-use App\Services\SalesAssistant\SalesAssistant;
 use App\Services\SalesAssistant\SalesAssistantAi;
 use App\Services\SalesReport\SalesReporter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,6 +16,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /**
@@ -25,7 +25,7 @@ use Tests\TestCase;
  */
 class SalesAssistantAssignmentLogicTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private const SECRET = 'test-secret';
 
@@ -169,7 +169,8 @@ class SalesAssistantAssignmentLogicTest extends TestCase
 
         $user = TelegramUser::where('telegram_id', '7002')->sole();
         $askedName = collect($this->sentTo('7002'))->contains(fn ($m) => $m['text'] === __('chat.tg_biz_ask_name', [], 'uz'));
-        $this->assertTrue($user->ask_registration || $askedName, 'the admin\'s request is either kept or carried out');
+        $noted = collect($user->consultant_notes)->contains(fn ($n) => str_contains($n['text'], 'name and phone'));
+        $this->assertTrue($user->ask_registration || $askedName || $noted, 'the admin\'s request is either kept or carried out');
     }
 
     /** CONFLICT: employee_ids (settings) wins over the type an admin chose: listed as Client, treated as an employee. */
@@ -205,37 +206,6 @@ class SalesAssistantAssignmentLogicTest extends TestCase
         $this->artisan('sales:assistant-tick')->assertSuccessful();
 
         $this->assertTrue(ChatLead::exists(), 'the collected request is handed to the managers as unfinished');
-    }
-
-    /**
-     * Older Premium-account sessions (channel business) keep the connection on the session, not on each message:
-     * a customer replying to a message from such a session must still count as a reply to a known message.
-     */
-    public function test_a_reply_to_a_message_in_an_older_business_session_is_known(): void
-    {
-        ChatConversation::create(['uuid' => (string) Str::uuid(), 'locale' => 'uz', 'channel' => 'business', 'external_id' => '7002', 'business_connection_id' => 'bc1',
-            'messages' => [['role' => 'owner', 'content' => 'Narxi 2 mln', 'message_id' => 500, 'at' => $this->at('2026-11-01 10:00')]], 'message_count' => 1]);
-        $new = $this->conversation([
-            ['role' => 'user', 'content' => 'Shu narx hali ham amaldami?', 'message_id' => 600, 'reply_to' => 500, 'via' => 'assistant', 'connection' => 'bc1', 'at' => $this->at('2026-11-24 09:59')],
-        ], [], '7002');
-
-        $this->assertFalse(SalesAssistant::unknownBeginning($new), 'message 500 of that Premium chat is recorded (older session)');
-    }
-
-    /**
-     * DESIGN CONFLICT: context_unknown is sticky for the session, and a session only ends after 24 h idle (or 500
-     * messages). After a manager has answered, a client who keeps writing every day never gets the AI again.
-     */
-    public function test_context_unknown_ends_once_a_manager_has_taken_the_chat(): void
-    {
-        TelegramUser::create(['telegram_id' => '7001', 'contact_type' => 'client', 'source' => 'bot']);
-        $c = $this->conversation([
-            ['role' => 'user', 'content' => 'Kechagi buyurtma nima boʻldi?', 'message_id' => 1, 'at' => $this->at('2026-11-23 15:00')],
-            ['role' => 'admin', 'content' => 'Ertaga yetkaziladi', 'author' => 'Sardor', 'message_id' => 950, 'at' => $this->at('2026-11-23 15:30')],
-            ['role' => 'user', 'content' => 'Yangi savol: Zebra ZD421 bormi?', 'message_id' => 2, 'at' => $this->at('2026-11-24 09:40')],
-        ], ['handled' => 1, 'context_unknown' => 'the customer continues a talk the assistant never saw']);
-
-        $this->assertSame('answered', app(SalesAssistant::class)->handle($c), 'a new question the next day, after the manager answered');
     }
 
     /** CONFLICT: the sales report treats the off-hours note as the AI answering, so the managers' morning reply is not timed. */

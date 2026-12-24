@@ -8,12 +8,13 @@ use App\Models\TelegramUser;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** QA coverage for Admin → Sales assistant: access, validation edge cases, escaping, sidebar, migration. */
 class SalesAssistantAdminQaTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     private function admin(): User
     {
@@ -57,9 +58,7 @@ class SalesAssistantAdminQaTest extends TestCase
             'work_days' => [[8], [0], ['abc'], [[1]], 'mon'],
             'work_start' => ['9:00', '25:00', '09:00:00', '', ['09:00']],
             'work_end' => ['09:00', '24:00'], // equal to start / not a valid H:i
-            'wait_minutes' => [-1, 121, '1e20', 'abc', [5]],
-            'remind_after_hours' => [0, 49],
-            'close_after_hours' => [2, 169], // not greater than the reminder (2) / above max
+            'close_after_hours' => [0, 169, 'abc', [5]],
             'follow_up_days' => [0, 91],
             'model' => ['gpt-4', ['claude-haiku-5-5']],
             'employee_ids' => [str_repeat('1', 3001), ['123']],
@@ -75,11 +74,10 @@ class SalesAssistantAdminQaTest extends TestCase
         $this->assertSame('off', SalesAssistantSetting::current()->bot_mode);
 
         // Duplicate / string day numbers are normalised.
-        $this->actingAs($admin)->put(route('admin.sales-assistant.update'), $this->valid(['work_days' => ['6', '1', '1'], 'work_start' => '00:00', 'work_end' => '23:59', 'wait_minutes' => 0]))
+        $this->actingAs($admin)->put(route('admin.sales-assistant.update'), $this->valid(['work_days' => ['6', '1', '1'], 'work_start' => '00:00', 'work_end' => '23:59']))
             ->assertSessionHasNoErrors();
         $s = SalesAssistantSetting::current();
         $this->assertSame([1, 6], $s->work_days);
-        $this->assertSame(0, $s->wait_minutes);
         $this->assertStringContainsString('Mon, Sat 00:00–23:59', $s->systemPrompt());
     }
 

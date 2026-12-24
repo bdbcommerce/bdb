@@ -35,7 +35,7 @@ class AiEmployeeShadowFirstTest extends TestCase
         $this->assertSame('draft', $javohir->status);
 
         $this->actingAs($this->admin)->put(route('admin.ai-employees.update', $javohir), $this->card($javohir, ['status' => 'live']))
-            ->assertSessionHasErrors(['status' => 'Shadow first: switch it to Shadow, check its drafts in AI team → Shadow replies, then set it Live.']);
+            ->assertSessionHasErrors(['status' => 'Shadow first: switch it to Shadow, check its drafts in Inbox → Replies to approve, then set it Live.']);
         $this->assertSame('draft', $javohir->refresh()->status);
 
         $this->actingAs($this->admin)->put(route('admin.ai-employees.update', $javohir), $this->card($javohir, ['status' => 'shadow']))->assertSessionHasNoErrors();

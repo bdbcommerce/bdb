@@ -13,12 +13,13 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Tests\ApprovesInstantly;
 use Tests\TestCase;
 
 /** Walk-through step 7: answering fully off hours, holidays, the morning summary. */
 class OffHoursHolidaysTest extends TestCase
 {
-    use RefreshDatabase;
+    use ApprovesInstantly, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -63,18 +64,6 @@ class OffHoursHolidaysTest extends TestCase
         $this->assertStringContainsString('09:00', $note);
         $this->assertStringStartsWith('Bugun bayram kuni', $s->offHoursNote('uz', $this->at('2027-09-01 11:00')));
         $this->assertStringNotContainsString('closed for', $s->offHoursNote('en', $this->at('2027-03-19 19:00')));
-    }
-
-    public function test_the_ai_answers_fully_by_default_and_knows_when_managers_are_back(): void
-    {
-        config(['services.telegram.sales_off_hours' => 'ai']);
-        Carbon::setTestNow($this->at('2027-03-15 10:00'));
-        $s = $this->settings(['off_hours_mode' => null, 'holidays' => '2027-03-21 Navruz']);
-        $this->assertSame('ai', $s->offHoursMode());
-        $prompt = $s->systemPrompt();
-        $this->assertStringContainsString('a manager will confirm it when the office opens', $prompt);
-        $this->assertStringContainsString('closed on holidays: 21.03 Navruz', $prompt);
-        Carbon::setTestNow();
     }
 
     public function test_settings_save_holidays_and_refuse_unreadable_lines(): void

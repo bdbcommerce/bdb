@@ -1,0 +1,624 @@
+<?php
+
+namespace App\Services\SalesAssistant;
+
+use App\Models\AiShadowDraft;
+use App\Models\ChatConversation;
+use App\Models\Client;
+use App\Models\ClientReminder;
+use App\Models\ClientRequest;
+use App\Models\CompanyLink;
+use App\Models\ExpertQuestion;
+use App\Models\SalesAssistantSetting;
+use App\Models\TelegramUser;
+use App\Services\Ai\VoiceTranscriber;
+use App\Services\AiErrorAlerts;
+use App\Services\Companies\CompanyLookup;
+use App\Services\Seo\SeoFiles;
+use App\Services\Telegram\TelegramApi;
+use App\Services\TelegramNotifier;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
+
+/**
+ * The consultant (TELEGRAM_CONSULTANT_ID) decides what the AI sends to customers. Every draft (AiShadowDraft) is a
+ * card in their chat with the bot: Send, Correct (by text or voice → a new card) or "I'll answer myself"; for a new
+ * customer the card asks how to handle them. New facts about the customer's company come as a second message and are
+ * saved only on their button. Buttons: cd:{draft id}:{action}. The same drafts can be decided in the admin.
+ */
+class ConsultantDesk
+{
+    /** Working minutes without a decision: a reminder to the consultant, then a note to the sales chat. */
+    public const REMIND_MINUTES = 15;
+
+    public const ESCALATE_MINUTES = 60;
+
+    /** The consultant has not pressed /start: tried again after this many minutes. */
+    private const UNREACHABLE_MINUTES = 10;
+
+    private const UNREACHABLE = 'consultant-unreachable';
+
+    /** A card Telegram keeps refusing is left to the admin page. */
+    private const MAX_TRIES = 15;
+
+    /** Instructions kept per customer. */
+    private const NOTES = 10;
+
+    /** "Correct" was pressed: the next message is for that card for this long. */
+    private const AWAIT_MINUTES = 30;
+
+    private const VOICE_MAX_SECONDS = 120;
+
+    private const VOICE_MAX_BYTES = 1_500_000;
+
+    private const VOICE_PER_HOUR = 30;
+
+    /** Facts about the customer's company (Claude's `profile`) → [companies column, longest value]. */
+    public const FACTS = [
+        'company' => ['name', 150], 'inn' => ['inn', 20], 'city' => ['city', 80], 'address' => ['address', 250],
+        'vat_status' => ['vat_status', 10], 'vat_number' => ['vat_number', 20], 'industry' => ['industry', 100],
+        'produces' => ['produces', 300], 'buys' => ['buys', 300], 'offer' => ['offer_ideas', 300],
+    ];
+
+    public function __construct(private TelegramApi $api, private VoiceTranscriber $transcriber, private AiErrorAlerts $alerts, private TelegramNotifier $notifier) {}
+
+    /** The consultant's Telegram ID, or null when it is not set (or not a personal ID). */
+    public static function consultantId(): ?string
+    {
+        $id = trim((string) config('services.telegram.consultant_id'));
+
+        return preg_match('/^\d{3,20}$/', $id) ? $id : null;
+    }
+
+    public static function isConsultant(mixed $telegramId): bool
+    {
+        return is_scalar($telegramId) && self::consultantId() !== null && (string) $telegramId === self::consultantId();
+    }
+
+    private static function t(string $key, array $replace = []): string
+    {
+        $locale = TelegramUser::where('telegram_id', self::consultantId())->value('locale');
+
+        return __('consultant.'.$key, $replace, in_array($locale, ['uz', 'ru', 'en'], true) ? $locale : 'ru');
+    }
+
+    // --- Cards ---------------------------------------------------------------------------------------------------
+
+    /** Sends the draft's card. False when Telegram did not take it (the tick tries again). */
+    public function present(AiShadowDraft $draft): bool
+    {
+        $id = self::consultantId();
+        if ($id === null || Cache::has(self::UNREACHABLE)) {
+            return false;
+        }
+        // The webhook and the tick may both try: one of them sends.
+        $lock = Cache::lock('consultant-card:'.$draft->id, 60);
+        if (! $lock->get()) {
+            return false;
+        }
+        try {
+            $draft->refresh();
+            if ($draft->status !== 'pending' || ($draft->card_sent_at && ($draft->context['to'] ?? null) === $id)) {
+                return false;
+            }
+
+            return $this->sendCard($draft, $id);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function sendCard(AiShadowDraft $draft, string $id): bool
+    {
+        [$text, $apart] = $this->card($draft);
+        $draft->card_message_id = null; // a card of an earlier consultant is not ours to reply to
+        $silent = ! SalesAssistantSetting::current()->isWorkingTime();
+        $sent = $apart && $this->say('<b>#'.$draft->id.' '.self::t('prepared').'</b>'."\n<blockquote>".e($draft->draft).'</blockquote>', for: $draft, silent: $silent) === null
+            ? null : $this->say($text, $this->buttons($draft), $draft, $silent);
+        if ($sent === null) {
+            $error = (array) $this->api->lastError;
+            if (($error['status'] ?? 0) === 403 || str_contains(mb_strtolower((string) ($error['description'] ?? '')), 'chat not found')) {
+                Cache::put(self::UNREACHABLE, true, now()->addMinutes(self::UNREACHABLE_MINUTES));
+                $this->alerts->report('Sales assistant: cannot write to the consultant', 'Customers wait for their approval. The person with TELEGRAM_CONSULTANT_ID must open the bot and press /start.', 'Sales assistant');
+            } else { // this card only: the others go on
+                $tries = (int) ($draft->context['tries'] ?? 0) + 1;
+                $draft->update(['context' => ['tries' => $tries] + (array) $draft->context]);
+                $tries === 3 && $this->alerts->report('Sales assistant: a card for the consultant was not delivered', "Telegram refused card #{$draft->id}. Answer it in the admin: Inbox → Replies to approve.", 'Sales assistant');
+            }
+
+            return false;
+        }
+        $draft->update(['card_message_id' => is_scalar($sent['message_id'] ?? null) ? (string) $sent['message_id'] : null, 'card_sent_at' => now(),
+            'context' => ['to' => $id] + (array) $draft->context]);
+        $this->presentFacts($draft);
+
+        return true;
+    }
+
+    /** The waiting "how should I handle them?" card after the customer wrote more: changed in place. */
+    public function refreshCard(AiShadowDraft $draft): void
+    {
+        if (! $draft->card_message_id || ! self::consultantId()) {
+            return; // not delivered yet: the tick sends it with the new text
+        }
+        $this->api->call('editMessageText', ['chat_id' => self::consultantId(), 'message_id' => (int) $draft->card_message_id, 'text' => $this->card($draft)[0],
+            'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true], 'reply_markup' => ['inline_keyboard' => $this->buttons($draft)]]);
+        $draft->update(['context' => ['to' => self::consultantId()] + (array) $draft->context]);
+    }
+
+    /** @return array{0: string, 1: bool} the card, and whether the prepared text needs a message of its own (Telegram: 4096) */
+    private function card(AiShadowDraft $draft): array
+    {
+        $user = $draft->conversation?->telegramUser;
+        $context = (array) $draft->context;
+        $e = fn ($v, int $max) => e(mb_strimwidth((string) $v, 0, $max, '…'));
+        $build = function (int $room, bool $apart) use ($draft, $user, $context, $e) {
+            $lines = ['<b>'.self::t('title_'.$draft->kind, ['id' => $draft->id]).'</b>',
+                '👤 '.$e($user?->displayName() ?? 'Telegram '.$draft->conversation?->external_id, 80)
+                    .($user?->username ? ' (@'.$e($user->username, 40).')' : '').' · '.self::t($draft->conversation?->via() === 'assistant' ? 'chat_premium' : 'chat_bot')];
+            $links = $user?->companyLinks()->with('client')->limit(3)->get()->filter(fn ($l) => $l->client) ?? collect();
+            $links->isNotEmpty() && $lines[] = '🏢 '.$links->map(fn ($l) => $e($l->client->name, 60).($l->byManager() ? '' : ' <i>('.self::t('unconfirmed').')</i>'))->implode(', ');
+            // The end is the newest part.
+            $asked = (string) ($context['asked'] ?? '');
+            $asked !== '' && array_push($lines, '', '<b>'.self::t('wrote').'</b> «'.(mb_strlen($asked) > $room ? '…' : '').e(mb_substr($asked, -$room)).'»');
+            filled($context['note'] ?? null) && array_push($lines, '', '🔎 '.$e($context['note'], min(600, $room)));
+            ! empty($context['failed']) && array_push($lines, '', '⚠️ '.self::t($draft->draft === '' ? 'ai_failed' : 'ai_failed_old'));
+            filled($context['question'] ?? null) && array_push($lines, '', '❓ <b>'.self::t('unsure').'</b> '.$e($context['question'], min(300, $room)));
+            if (isset($context['reminder']['at'])) {
+                array_push($lines, '', '⏰ '.self::t('reminder_set', ['at' => Carbon::parse($context['reminder']['at'])->setTimezone(SalesAssistantSetting::TZ)->format('d.m.Y H:i')]));
+            }
+            // The whole text: "Send" sends exactly this.
+            $draft->draft !== '' && array_push($lines, '', '<b>'.self::t('prepared').'</b>'.($apart ? ' '.self::t('above') : ''), ...($apart ? [] : ['<blockquote>'.e($draft->draft).'</blockquote>']));
+            ! empty($context['phone_button']) && $draft->draft !== '' && $draft->conversation?->via() !== 'assistant' && $lines[] = '📱 '.self::t('phone_button');
+            array_push($lines, '', '<i>'.self::t($draft->draft === '' ? 'how_instruction' : 'how_answer').'</i>');
+
+            return implode("\n", $lines);
+        };
+        $length = fn (string $html) => strlen(mb_convert_encoding(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'UTF-16LE', 'UTF-8')) / 2;
+        foreach ([[1200, false], [500, false], [200, false], [800, true], [200, true]] as [$room, $apart]) {
+            if ($length($text = $build($room, $apart)) <= 4000) {
+                break;
+            }
+        }
+
+        return [$text, $apart];
+    }
+
+    private function buttons(AiShadowDraft $draft): array
+    {
+        $context = (array) $draft->context;
+        $user = $draft->conversation?->telegramUser;
+        $b = fn (string $key, string $action) => ['text' => self::t($key), 'callback_data' => "cd:{$draft->id}:{$action}"];
+        $rows = $draft->draft === ''
+            ? [[$b('btn_auto', 'auto')], [$b('btn_own', 'own')]]
+            : [[$b('btn_send', 'send'), $b('btn_fix', 'fix')], [$b($draft->kind === 'reminder' ? 'btn_skip' : 'btn_own', 'own')]];
+        // The AI could not answer: the consultant may pass the question to the experts (ExpertDesk).
+        if (filled($context['question'] ?? null) && empty($context['expert_asked']) && ExpertDesk::available()) {
+            $rows[] = [$b('btn_expert', 'expert')];
+        }
+        if ($user && $user->contact_type === null) {
+            $rows[] = [$b('btn_client', 'client'), $b('btn_supplier', 'supplier'), $b('btn_employee', 'employee')];
+        }
+        isset($context['reminder']['id']) && $rows[] = [$b('btn_noremind', 'noremind')];
+
+        return $rows;
+    }
+
+    /** New facts about the company, with a button to save them. Not repeated while they stay the same. */
+    private function presentFacts(AiShadowDraft $draft): void
+    {
+        $context = (array) $draft->context;
+        $facts = (array) ($context['facts'] ?? []);
+        if (! $facts || ($context['facts_shown'] ?? null) === md5(json_encode($facts))) {
+            return;
+        }
+        $user = $draft->conversation?->telegramUser;
+        $link = self::companyLink($user);
+        $label = fn ($k, $v) => e($k === 'vat_status' ? self::t('vat_'.$v) : (string) $v);
+        $lines = [];
+        if ($link) {
+            $lines[] = '🏢 '.e($link->client->name).($link->client->inn ? ' · '.self::t('fact_inn').' '.e($link->client->inn) : '');
+            $link->byManager() || $lines[] = '⚠️ '.self::t('facts_confirm_link');
+        }
+        foreach ($facts as $k => $v) {
+            $was = $link?->byManager() && ! in_array($k, ['company', 'inn'], true) ? $link->client->{self::FACTS[$k][0]} : null;
+            $lines[] = '• <b>'.self::t('fact_'.$k).':</b> '.$label($k, $v).(filled($was) ? ' <i>('.self::t('fact_was').' '.$label($k, mb_strimwidth((string) $was, 0, 100, '…')).')</i>' : '');
+        }
+        $this->say('📇 <b>'.self::t('facts_title', ['id' => $draft->id]).'</b> '.e($user?->displayName())."\n\n".implode("\n", $lines),
+            [[['text' => self::t('btn_facts'), 'callback_data' => "cd:{$draft->id}:facts"]]], $draft, true);
+        $draft->update(['context' => ['facts_shown' => md5(json_encode($facts))] + (array) $draft->context]);
+    }
+
+    /** An agreed reminder the AI cannot prepare (no chat left, or it is off there). False = not told, try again. */
+    public function remindByHand(ClientReminder $reminder): bool
+    {
+        $user = $reminder->telegramUser;
+
+        return $this->say(self::t('remind_by_hand', ['name' => e($user->displayName() ?? 'Telegram '.$user->telegram_id), 'reason' => e((string) $reminder->reason),
+            'url' => e(SeoFiles::publicUrl(route('admin.telegram-users.show', $user)))])) !== null;
+    }
+
+    /** An edited message changes nothing: say so. */
+    public function edited(): void
+    {
+        $this->say(self::t('edited'));
+    }
+
+    /** $for: the draft the message is about — shown as a reply to its card, and a reply to it means that customer. */
+    private function say(string $text, array $buttons = [], ?AiShadowDraft $for = null, bool $silent = false): ?array
+    {
+        $result = $this->api->call('sendMessage', ['chat_id' => self::consultantId(), 'text' => $text, 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]]
+            + ($silent ? ['disable_notification' => true] : [])
+            + ($for?->card_message_id ? ['reply_parameters' => ['message_id' => (int) $for->card_message_id, 'allow_sending_without_reply' => true]] : [])
+            + ($buttons ? ['reply_markup' => ['inline_keyboard' => $buttons]] : []));
+        if ($for && is_array($result) && is_scalar($result['message_id'] ?? null)) {
+            Cache::put(self::messageKey($result['message_id']), $for->id, now()->addDays(14));
+        }
+
+        return is_array($result) ? $result : null;
+    }
+
+    private static function messageKey(mixed $messageId): string
+    {
+        return 'consultant-message:'.self::consultantId().':'.$messageId;
+    }
+
+    public function removeButtons(AiShadowDraft $draft): void
+    {
+        $draft->card_message_id && ($draft->context['to'] ?? null) === self::consultantId()
+            && $this->api->call('editMessageReplyMarkup', ['chat_id' => self::consultantId(), 'message_id' => (int) $draft->card_message_id, 'reply_markup' => ['inline_keyboard' => []]]);
+    }
+
+    // --- The consultant's buttons and messages -------------------------------------------------------------------
+
+    /** Returns true when the button is one of ours (also when somebody else pressed it: then nothing happens). */
+    public function callback(array $query): bool
+    {
+        if (! preg_match('/^cd:(\d{1,18}):([a-z]+)$/', is_string($query['data'] ?? null) ? $query['data'] : '', $m)) {
+            return false;
+        }
+        if (! self::isConsultant($query['from']['id'] ?? null)) {
+            return true;
+        }
+        is_scalar($query['id'] ?? null) && $this->api->call('answerCallbackQuery', ['callback_query_id' => (string) $query['id']]);
+        $draft = AiShadowDraft::with('conversation')->find((int) $m[1]);
+        if (! $draft) {
+            return true;
+        }
+        // These stay useful after the reply itself was decided.
+        if ($m[2] === 'facts') {
+            $this->saveFacts($draft);
+
+            return true;
+        }
+        if ($m[2] === 'noremind') {
+            $done = ClientReminder::whereKey($draft->context['reminder']['id'] ?? 0)->where('status', 'planned')->update(['status' => 'cancelled']);
+            $this->say(self::t($done ? 'reminder_cancelled' : 'reminder_gone'));
+
+            return true;
+        }
+        if ($draft->status !== 'pending') {
+            $this->say(self::t('outdated', ['id' => $draft->id]));
+
+            return true;
+        }
+        match ($m[2]) {
+            'send' => $this->approve($draft),
+            'fix' => $this->await($draft),
+            'own' => $this->drop($draft),
+            'expert' => $this->say(self::t($this->askExperts($draft) ? 'expert_asked' : 'expert_not_asked'), for: $draft),
+            'auto' => $draft->draft === '' ? $this->correct($draft, 'Prepare the answers yourself from our knowledge and catalog; I check them.') : null,
+            'client', 'supplier', 'employee' => $this->setType($draft, $m[2]),
+            default => null,
+        };
+
+        return true;
+    }
+
+    /**
+     * A private message to the bot. Every message of the consultant is handled here (they are never a customer);
+     * false only for others, and when an expert question waits for the same person's answer.
+     */
+    public function message(TelegramUser $user, array $message): bool
+    {
+        if (! self::isConsultant($user->telegram_id)) {
+            return false;
+        }
+        Cache::forget(self::UNREACHABLE); // they wrote: the bot can reach them
+        $text = is_string($message['text'] ?? null) ? trim($message['text']) : '';
+        if (str_starts_with($text, '/start')) {
+            $this->say(self::t('start'));
+            $this->tick();
+
+            return true;
+        }
+        if (! empty($message['forward_origin']) || ! empty($message['forward_date'])) { // somebody else's words are no instruction
+            $this->say(self::t('no_forward'));
+
+            return true;
+        }
+        $holdsQuestion = $user->isExpert() && ExpertQuestion::where('status', 'asked')->where('expert_id', $user->id)->exists();
+        $repliedTo = $message['reply_to_message']['message_id'] ?? null;
+        $draft = null;
+        if (is_scalar($repliedTo)) {
+            $draft = AiShadowDraft::find(Cache::get(self::messageKey($repliedTo)) ?? 0) ?? AiShadowDraft::where('card_message_id', (string) $repliedTo)->where('context->to', self::consultantId())->latest('id')->first();
+            if (! $draft) { // never guess the customer: the expert's question, or ask
+                $holdsQuestion || $this->say(self::t('which_card'));
+
+                return ! $holdsQuestion;
+            }
+        }
+        // The customer wrote more meanwhile: the words are for the version that waits now.
+        if ($draft?->status === 'stale') {
+            $draft = AiShadowDraft::waiting()->whereIn('chat_conversation_id', ChatConversation::query()->sameChatAs($draft->conversation)->select('id'))->latest('id')->first() ?? $draft;
+        }
+        if ($draft && $draft->status !== 'pending') {
+            $this->say(self::t('outdated', ['id' => $draft->id]));
+
+            return true;
+        }
+        $draft ??= AiShadowDraft::waiting()->where('awaiting_at', '>=', now()->subMinutes(self::AWAIT_MINUTES))->latest('awaiting_at')->first();
+        if (! $draft && $holdsQuestion) {
+            if (! AiShadowDraft::waiting()->whereNotNull('card_message_id')->exists()) {
+                return false;
+            }
+            $this->say(self::t('which_one')); // a card and an expert question wait: which one is meant?
+
+            return true;
+        }
+        if (! $draft) {
+            // No card chosen: clear only when exactly one waits.
+            $waiting = AiShadowDraft::waiting()->whereNotNull('card_message_id')->limit(2)->get();
+            if ($waiting->count() !== 1) {
+                $this->say(self::t($waiting->isEmpty() ? 'nothing_waits' : 'which_card'));
+
+                return true;
+            }
+            $draft = $waiting->first();
+        }
+        if (is_array($message['voice'] ?? null)) {
+            $text = $this->transcribe($message['voice']);
+            if ($text === null) {
+                $this->say(self::t('voice_failed'));
+
+                return true;
+            }
+        }
+        if ($text === '' || str_starts_with($text, '/')) {
+            $this->say(self::t('text_or_voice'));
+
+            return true;
+        }
+        $this->correct($draft, mb_substr($text, 0, 3000));
+
+        return true;
+    }
+
+    /** The question the AI could not answer goes to the experts; their answer comes back as a new card. */
+    protected function askExperts(AiShadowDraft $draft): bool
+    {
+        $c = (array) $draft->context;
+        if (blank($c['question'] ?? null) || ! empty($c['expert_asked']) || ! ExpertDesk::available()) {
+            return false;
+        }
+        $asked = app(ExpertDesk::class)->ask($draft->conversation, $draft->conversation->telegramUser, $c['question'], (string) ($c['expert_draft'] ?? ''), (string) ($c['topic'] ?? ''),
+            (string) ($c['knowledge_kind'] ?? ''), (string) ($c['department'] ?? ''), mb_substr((string) ($c['asked'] ?? ''), -1000), ClientRequest::find($c['client_request_id'] ?? 0), (string) ($c['language'] ?? 'ru'));
+        $asked && $draft->update(['context' => ['expert_asked' => true] + $c]);
+
+        return (bool) $asked;
+    }
+
+    private function await(AiShadowDraft $draft): void
+    {
+        AiShadowDraft::whereNotNull('awaiting_at')->update(['awaiting_at' => null]); // one at a time
+        $draft->update(['awaiting_at' => now()]);
+        $this->say(self::t('fix_prompt', ['id' => $draft->id]), for: $draft);
+    }
+
+    private function approve(AiShadowDraft $draft): void
+    {
+        if (trim($draft->draft) === '') {
+            return;
+        }
+        // The customer wrote again (or changed a message) after this draft: shown before an outdated answer goes out.
+        $context = (array) $draft->context;
+        $latest = SalesAssistant::unanswered($draft->conversation->latestSession());
+        if ($draft->context !== null && $latest !== (string) ($context['asked'] ?? '') && ($context['warned'] ?? null) !== md5($latest)) {
+            $draft->update(['context' => ['warned' => md5($latest)] + $context]);
+            $this->say(self::t('newer', ['text' => e(mb_substr($latest, -500))]), for: $draft);
+
+            return;
+        }
+        $name = TelegramUser::where('telegram_id', self::consultantId())->first()?->displayName() ?? 'Consultant';
+        if (! app(SalesAssistant::class)->sendDraft($draft, $draft->draft, $name)) {
+            $this->say(self::t('not_sent'), for: $draft);
+
+            return;
+        }
+        $this->removeButtons($draft);
+        $this->say(self::t('sent'), for: $draft);
+    }
+
+    /** False when it was sent or replaced a moment ago. */
+    private function discard(AiShadowDraft $draft): bool
+    {
+        $done = AiShadowDraft::whereKey($draft->id)->where('status', 'pending')->update(['status' => 'discarded', 'awaiting_at' => null, 'decided_by' => 'Consultant', 'decided_at' => now()]);
+        $done && $this->removeButtons($draft);
+
+        return (bool) $done;
+    }
+
+    private function drop(AiShadowDraft $draft): void
+    {
+        if (! $this->discard($draft)) {
+            $this->say(self::t('outdated', ['id' => $draft->id]));
+
+            return;
+        }
+        $this->say(self::t($draft->kind === 'reminder' ? 'skipped' : 'own_done',
+            ['url' => e(SeoFiles::publicUrl(route('admin.chat-conversations.show', $draft->conversation)))]), for: $draft);
+    }
+
+    /** An instruction or correction: kept for this customer, and the AI prepares a new version to approve. */
+    private function correct(AiShadowDraft $draft, string $text): void
+    {
+        $this->api->call('sendChatAction', ['chat_id' => self::consultantId(), 'action' => 'typing']);
+        // Kept first: a customer message arriving during the turn must not lose it.
+        if ($user = $draft->conversation?->telegramUser) {
+            $notes = array_filter((array) $user->consultant_notes, fn ($n) => ($n['text'] ?? '') !== mb_substr($text, 0, 1000)); // repeated after "busy"
+            $user->update(['consultant_notes' => array_slice([...$notes, array_filter(['at' => now()->setTimezone(SalesAssistantSetting::TZ)->toDateString(), 'text' => mb_substr($text, 0, 1000),
+                'about' => $draft->draft === '' ? null : mb_strimwidth((string) ($draft->context['asked'] ?? ''), 0, 150, '…')])], -self::NOTES)]);
+        }
+        $result = app(SalesAssistant::class)->rework($draft, $text);
+        $result === 'ok' || $this->say(self::t($result === 'busy' ? 'busy' : 'failed'), for: $draft);
+    }
+
+    private function setType(AiShadowDraft $draft, string $type): void
+    {
+        $user = $draft->conversation?->telegramUser;
+        if (! $user || $user->contact_type !== null) {
+            return;
+        }
+        $user->update(['contact_type' => $type, 'assigned_at' => now()]);
+        if ($type !== TelegramUser::TYPE_CLIENT) { // the AI does not talk with them
+            $this->discard($draft);
+        }
+        $this->say(self::t('type_'.$type), for: $draft);
+    }
+
+    private function transcribe(array $voice): ?string
+    {
+        if (! is_string($voice['file_id'] ?? null) || (int) (is_numeric($voice['duration'] ?? null) ? $voice['duration'] : 0) > self::VOICE_MAX_SECONDS
+            || ! RateLimiter::attempt('consultant-voice', self::VOICE_PER_HOUR, fn () => true, 3600)) {
+            return null;
+        }
+        $file = $this->api->downloadFile($voice['file_id'], self::VOICE_MAX_BYTES);
+        $real = $file ? VoiceTranscriber::oggSeconds($file['body']) : null;
+        // A paid transcriber gets nothing whose real length cannot be measured.
+        if (! $file || ($real !== null && $real > self::VOICE_MAX_SECONDS + 1) || ($real === null && $this->transcriber->paid())) {
+            return null;
+        }
+        $result = $this->transcriber->transcribeVoice(['file_id' => $voice['file_id'], 'file_unique_id' => $voice['file_unique_id'] ?? null,
+            'telegram_id' => self::consultantId(), 'source' => 'expert'], $file['body'], 'voice.ogg');
+        $text = is_array($result) ? trim((string) ($result['text'] ?? '')) : '';
+
+        return $text === '' || VoiceTranscriber::isHallucination($text) ? null : $text;
+    }
+
+    // --- The customer's company ----------------------------------------------------------------------------------
+
+    /** The company the facts belong to: the one a manager linked, else the newest link. */
+    private static function companyLink(?TelegramUser $user): ?CompanyLink
+    {
+        return $user?->exists ? $user->companyLinks()->with('client')->get()->filter(fn ($l) => $l->client)->sortByDesc(fn ($l) => [$l->byManager(), $l->id])->first() : null;
+    }
+
+    /** Claude's `profile`, cleaned, without what the company card already says. @return array<string, string> */
+    public static function newFacts(?TelegramUser $user, array $profile): array
+    {
+        $company = self::companyLink($user)?->client;
+        $facts = [];
+        foreach (self::FACTS as $key => [$column, $max]) {
+            $value = is_scalar($profile[$key] ?? null) ? mb_substr(CompanyLookup::oneLine((string) $profile[$key]), 0, $max) : '';
+            $value = match ($key) {
+                'inn' => Client::isInn($inn = Client::cleanInn($value)) ? $inn : '',
+                'vat_number' => (string) Client::cleanInn($value),
+                'vat_status' => isset(Client::VAT[$value]) ? $value : '',
+                default => $value,
+            };
+            if ($value !== '' && mb_strtolower($value) !== mb_strtolower((string) $company?->{$column})) {
+                $facts[$key] = $value;
+            }
+        }
+
+        return $facts;
+    }
+
+    /** The consultant confirmed the facts: they go to the company card (created and linked when there is none). */
+    private function saveFacts(AiShadowDraft $draft): void
+    {
+        $context = (array) $draft->context;
+        $facts = array_intersect_key((array) ($context['facts'] ?? []), self::FACTS);
+        $user = $draft->conversation?->telegramUser;
+        if (! $facts || ! $user || ! empty($context['facts_saved'])) {
+            $this->say(self::t('facts_already'));
+
+            return;
+        }
+        $lookup = app(CompanyLookup::class);
+        $link = self::companyLink($user);
+        $company = $link?->client;
+        // Another INN is another company: ours, from 1C / the registry, or a new one.
+        if (isset($facts['inn']) && $company?->inn !== $facts['inn'] && ($company === null || filled($company->inn))) {
+            $company = Client::where('inn', $facts['inn'])->first() ?? rescue(fn () => $lookup->find($facts['inn'], byCustomer: true), null, false);
+        } elseif (isset($facts['inn']) && ($other = Client::where('inn', $facts['inn'])->first())) {
+            $company = $other;
+        }
+        $company ??= new Client(['name' => mb_substr($facts['company'] ?? $user->company ?? $user->displayName() ?? 'Telegram '.$user->telegram_id, 0, 150), 'status' => 'prospect', 'source' => 'local']);
+        // Only a company we already know is theirs is corrected from the chat; elsewhere empty fields are filled.
+        $theirs = ! $company->exists || ($link?->byManager() && $link->client_id === $company->id);
+        foreach ($facts as $key => $value) {
+            $column = self::FACTS[$key][0];
+            // The official name and INN of a known company are never replaced from a chat.
+            if ($company->exists && filled($company->{$column}) && (! $theirs || in_array($column, ['name', 'inn'], true))) {
+                continue;
+            }
+            $company->{$column} = $value;
+        }
+        $company->save();
+        // A manager's link gives the company's price type: dealer / partner prices are confirmed only in the admin.
+        $special = in_array($company->price_type, ['dealer', 'partner'], true);
+        // A link an admin made keeps their name (and its prices).
+        $link?->byManager() && $link->client_id === $company->id || $lookup->link($company, $user, null, $special ? 'ai' : 'manager', $special ? null : CompanyLink::CONSULTANT);
+        $draft->update(['context' => ['facts_saved' => true] + $context]);
+        $this->say(self::t('facts_saved', ['name' => e($company->name), 'url' => e(SeoFiles::publicUrl(route('admin.clients.show', $company)))])
+            .($special ? "\n".self::t('facts_special') : ''));
+    }
+
+    // --- Every minute --------------------------------------------------------------------------------------------
+
+    /**
+     * Cards not delivered yet, a reminder to the consultant, the note to the sales chat, and agreed reminders whose
+     * day has come. Nothing is ever sent to a customer here.
+     *
+     * @return array{cards: int, reminded: int, escalated: int, due: int}
+     */
+    public function tick(): array
+    {
+        $out = ['cards' => 0, 'reminded' => 0, 'escalated' => 0, 'due' => 0];
+        if (self::consultantId() === null) {
+            return $out;
+        }
+        foreach (AiShadowDraft::waiting()->with('conversation')->where('created_at', '>=', now()->subDays(3))->orderBy('id')->get()
+            ->filter(fn ($d) => (! $d->card_sent_at || ($d->context['to'] ?? null) !== self::consultantId()) && ($d->context['tries'] ?? 0) < self::MAX_TRIES)->take(10) as $draft) {
+            $this->present($draft) && $out['cards']++;
+        }
+        $settings = SalesAssistantSetting::current();
+        if (! $settings->isWorkingTime()) {
+            return $out;
+        }
+        foreach (AiShadowDraft::waiting()->whereNull('escalated_at')->where('created_at', '>=', now()->subDays(7))->with('conversation')->orderBy('id')->get() as $draft) {
+            $minutes = $settings->workingMinutesBetween(isset($draft->context['since']) ? Carbon::parse($draft->context['since']) : $draft->created_at, now());
+            if ($minutes >= self::ESCALATE_MINUTES) {
+                $draft->update(['escalated_at' => now(), 'reminded_at' => $draft->reminded_at ?? now()]);
+                $this->notifier->send('⏳ <b>A customer waits: the consultant has not decided on the AI\'s reply</b>'
+                    ."\n<b>Customer:</b> ".e($draft->conversation?->telegramUser?->displayName() ?? 'Telegram '.$draft->conversation?->external_id)
+                    ."\n<a href=\"".e(SeoFiles::publicUrl(route('admin.chat-conversations.show', $draft->conversation))).'">Open the conversation</a>');
+                $out['escalated']++;
+            } elseif ($minutes >= self::REMIND_MINUTES && ! $draft->reminded_at && $draft->card_message_id) {
+                $draft->update(['reminded_at' => now()]);
+                $this->say(self::t('waits', ['id' => $draft->id]), for: $draft);
+                $out['reminded']++;
+            }
+        }
+        foreach (ClientReminder::where('status', 'planned')->where('due_at', '<=', now())->with('telegramUser')->orderBy('due_at')->get() as $reminder) {
+            if ($out['due'] >= 5) { // the rest in the next minute; one that has to wait does not hold up the others
+                break;
+            }
+            rescue(fn () => app(SalesAssistant::class)->remind($reminder), false) && $out['due']++;
+        }
+
+        return $out;
+    }
+}

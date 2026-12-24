@@ -2,22 +2,28 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A reply an AI employee in shadow mode wrote: it is not sent until a manager sends it (as is → sent, changed →
- * edited) or discards it. A newer customer turn makes an older pending draft stale.
+ * A reply the AI prepared. Nothing is sent until the consultant (ConsultantDesk, in Telegram) or an admin sends it (as
+ * is → sent, changed → edited) or discards it. A newer turn or a person's reply makes a waiting draft stale.
  */
 class AiShadowDraft extends Model
 {
     public const STATUSES = ['pending' => 'Waiting', 'sent' => 'Sent as is', 'edited' => 'Edited, then sent', 'discarded' => 'Discarded', 'stale' => 'Out of date'];
 
-    protected $fillable = ['chat_conversation_id', 'ai_employee_id', 'prompt_version', 'draft', 'final', 'status', 'decided_by', 'decided_at'];
+    protected $fillable = ['chat_conversation_id', 'ai_employee_id', 'prompt_version', 'draft', 'final', 'status', 'decided_by', 'decided_at',
+        'kind', 'context', 'card_message_id', 'card_sent_at', 'awaiting_at', 'reminded_at', 'escalated_at'];
+
+    public const KINDS = ['answer' => 'Answer', 'instruction' => 'Instruction needed', 'reminder' => 'Reminder'];
+
+    protected $attributes = ['kind' => 'answer'];
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime'];
+        return ['decided_at' => 'datetime', 'context' => 'array', 'card_sent_at' => 'datetime', 'awaiting_at' => 'datetime', 'reminded_at' => 'datetime', 'escalated_at' => 'datetime'];
     }
 
     public function conversation(): BelongsTo
@@ -30,10 +36,16 @@ class AiShadowDraft extends Model
         return $this->belongsTo(AiEmployee::class, 'ai_employee_id');
     }
 
+    /** Waits for the consultant. Drafts of the old flow have no context: they stay for an admin on the page only. */
+    public function scopeWaiting(Builder $query): void
+    {
+        $query->where('status', 'pending')->whereNotNull('context');
+    }
+
     /** @return array{decided: int, sent: int, edited: int, discarded: int, rate: int|null} rate = % sent unchanged */
     public static function stats(int $employeeId): array
     {
-        $counts = static::where('ai_employee_id', $employeeId)->whereIn('status', ['sent', 'edited', 'discarded'])
+        $counts = static::where('ai_employee_id', $employeeId)->whereIn('status', ['sent', 'edited', 'discarded'])->where('draft', '!=', '')
             ->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
         $decided = (int) $counts->sum();
 

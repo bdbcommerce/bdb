@@ -125,7 +125,7 @@ class AiEmployeeController extends Controller
         }
 
         return back()->with('success', "Version {$draft->version} published.".($wasLive
-            ? ' The employee is back in Shadow: check a few drafts in AI team → Shadow replies, then set it Live again.' : ''));
+            ? ' The employee is back in Shadow: check a few drafts in Inbox → Replies to approve, then set it Live again.' : ''));
     }
 
     /** Copy an older version into the draft (to roll back or start from it). */
@@ -183,7 +183,7 @@ class AiEmployeeController extends Controller
             } elseif (! $employee?->publishedPrompt()) {
                 $errors[] = 'Publish a prompt version before switching this employee to Shadow or Live.';
             } elseif ($data['status'] === 'live' && ! in_array($employee?->status, ['shadow', 'live'], true)) {
-                $errors[] = 'Shadow first: switch it to Shadow, check its drafts in AI team → Shadow replies, then set it Live.';
+                $errors[] = 'Shadow first: switch it to Shadow, check its drafts in Inbox → Replies to approve, then set it Live.';
             } elseif (AiEmployee::where('kind', $data['kind'])->whereIn('status', AiEmployee::ACTIVE)->when($employee, fn ($q) => $q->whereKeyNot($employee->id))->exists()) {
                 $errors[] = 'Another '.mb_strtolower(AiEmployee::KINDS[$data['kind']]).' is in shadow or live already: switch it to Draft first.';
             }

@@ -66,7 +66,7 @@
                 @if ($q->status === 'asked')<p class="text-slate-600">With {{ $q->expert?->displayName() ?? '—' }} since {{ $q->asked_at?->setTimezone($tz)->format('d.m H:i') }}{{ $q->reminded_at ? ' · reminded' : '' }}</p>@endif
                 @if (in_array($q->status, ['answered', 'unknown'], true))
                     <p class="text-slate-900"><span class="text-slate-400">{{ ExpertQuestion::VERDICTS[$q->verdict] ?? 'Answer' }} — {{ $q->answerer?->displayName() ?? '—' }}, {{ $q->answered_at?->setTimezone($tz)->format('d.m H:i') }}:</span> {{ $q->answer }}</p>
-                    @if ($q->status === 'answered')<p class="text-xs text-slate-500">To the customer: {{ ['sent' => 'sent', 'shadow' => 'a shadow draft for a manager', 'next_turn' => 'in the next reply (the customer wrote meanwhile)', 'manager' => 'the managers were asked to send it'][$q->delivered] ?? 'not yet' }}</p>@endif
+                    @if ($q->status === 'answered')<p class="text-xs text-slate-500">To the customer: {{ ['sent' => 'sent', 'shadow' => 'waits for the consultant', 'next_turn' => 'in the next reply (the customer wrote meanwhile)', 'manager' => 'the managers were asked to send it'][$q->delivered] ?? 'not yet' }}</p>@endif
                 @endif
 
                 @if ($q->knowledge)

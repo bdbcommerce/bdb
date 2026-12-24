@@ -76,8 +76,8 @@ final class ScheduledTasks
                 'cron' => '0 4 * * *', 'every' => 'Daily at 04:00',
             ],
             'sales-assistant' => [
-                'label' => 'Sales assistant: answer waiting customers',
-                'description' => 'Answers customers no manager answered within the wait time (Premium-account chats in working hours, and bot chats where a manager was talking).',
+                'label' => 'Sales assistant: replies to approve and reminders',
+                'description' => 'Prepares replies to waiting customers for the consultant, reminds the consultant, and brings agreed reminders on their day.',
                 'command' => 'sales:assistant-tick', 'parameters' => [],
                 'cron' => '* * * * *', 'every' => 'Every minute',
                 'overlap' => 10, 'background' => true, 'max_minutes' => 10,

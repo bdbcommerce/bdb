@@ -29,6 +29,7 @@ class TelegramUser extends Model
         'ask_registration', 'source', 'registered_at', 'phone_verified_at', 'is_employee',
         'contact_type', 'employee_role', 'ai_employee_id', 'assigned_at', 'greeted_at', 'assignment_requested_at',
         'answers_questions', 'is_main_admin', 'bot_chat_at',
+        'consultant_notes', // what the consultant told the AI about this customer (ConsultantDesk)
         'responsibilities', // an employee's role and duties, written by an admin (ai_conclusions is the AI's own: EmployeeReview)
     ];
 
@@ -50,8 +51,8 @@ class TelegramUser extends Model
     public const TYPE_EMPLOYEE = 'employee';
 
     /**
-     * Who the contact is (null = not assigned yet: the AI greets once and waits). Clients get the AI team, suppliers
-     * only the greeting, employees nothing.
+     * Who the contact is (null = not assigned yet: the consultant is asked). Clients and unassigned contacts get the AI
+     * team (every reply approved first), suppliers and employees nothing.
      */
     public const TYPES = [self::TYPE_CLIENT => 'Client', self::TYPE_SUPPLIER => 'Supplier', self::TYPE_EMPLOYEE => 'Employee'];
 
@@ -103,7 +104,7 @@ class TelegramUser extends Model
 
     protected function casts(): array
     {
-        return ['assigned_at' => 'datetime', 'greeted_at' => 'datetime', 'assignment_requested_at' => 'datetime', 'registered_at' => 'datetime', 'phone_verified_at' => 'datetime', 'ask_registration' => 'boolean', 'is_employee' => 'boolean',
+        return ['consultant_notes' => 'array', 'assigned_at' => 'datetime', 'greeted_at' => 'datetime', 'assignment_requested_at' => 'datetime', 'registered_at' => 'datetime', 'phone_verified_at' => 'datetime', 'ask_registration' => 'boolean', 'is_employee' => 'boolean',
             'answers_questions' => 'boolean', 'is_main_admin' => 'boolean', 'bot_chat_at' => 'datetime'];
     }
 
