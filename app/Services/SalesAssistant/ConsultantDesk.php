@@ -11,6 +11,7 @@ use App\Models\CompanyLink;
 use App\Models\ExpertQuestion;
 use App\Models\SalesAssistantSetting;
 use App\Models\TelegramUser;
+use App\Services\Ai\SpeechSynthesizer;
 use App\Services\Ai\VoiceTranscriber;
 use App\Services\AiErrorAlerts;
 use App\Services\Companies\CompanyLookup;
@@ -23,7 +24,7 @@ use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * The consultant (TELEGRAM_CONSULTANT_ID) decides what the AI sends to customers. Every draft (AiShadowDraft) is a
- * card in their chat with the bot: Send, Correct (by text or voice → a new card) or "I'll answer myself"; for a new
+ * card in their chat with the bot: Send, Send as voice (the text and the same words read aloud), Correct (by text or voice → a new card) or "I'll answer myself"; for a new
  * customer the card asks how to handle them. New facts about the customer's company come as a second message and are
  * saved only on their button. Buttons: cd:{draft id}:{action}. The same drafts can be decided in the admin.
  */
@@ -171,6 +172,7 @@ class ConsultantDesk
             // The whole text: "Send" sends exactly this.
             $draft->draft !== '' && array_push($lines, '', '<b>'.self::t('prepared').'</b>'.($apart ? ' '.self::t('above') : ''), ...($apart ? [] : ['<blockquote>'.e($draft->draft).'</blockquote>']));
             ! empty($context['phone_button']) && $draft->draft !== '' && $draft->conversation?->via() !== 'assistant' && $lines[] = '📱 '.self::t('phone_button');
+            $draft->draft !== '' && $this->askedByVoice($draft) && app(SpeechSynthesizer::class)->canSpeak($draft->draft) && array_push($lines, '', '🎙 '.self::t('offer_voice'));
             array_push($lines, '', '<i>'.self::t($draft->draft === '' ? 'how_instruction' : 'how_answer').'</i>');
 
             return implode("\n", $lines);
@@ -185,6 +187,14 @@ class ConsultantDesk
         return [$text, $apart];
     }
 
+    /** The message this draft answers was a voice message (a reminder answers none). */
+    private function askedByVoice(AiShadowDraft $draft): bool
+    {
+        $last = collect($draft->conversation?->messages ?? [])->last(fn ($m) => is_array($m) && ($m['role'] ?? null) === 'user' && empty($m['deleted']) && empty($m['late_edit']));
+
+        return $draft->kind !== 'reminder' && ($last['type'] ?? null) === 'voice';
+    }
+
     private function buttons(AiShadowDraft $draft): array
     {
         $context = (array) $draft->context;
@@ -193,6 +203,10 @@ class ConsultantDesk
         $rows = $draft->draft === ''
             ? [[$b('btn_auto', 'auto')], [$b('btn_own', 'own')]]
             : [[$b('btn_send', 'send'), $b('btn_fix', 'fix')], [$b($draft->kind === 'reminder' ? 'btn_skip' : 'btn_own', 'own')]];
+        if ($draft->draft !== '' && app(SpeechSynthesizer::class)->canSpeak($draft->draft)) {
+            // A voice message is best answered by voice: that button comes first then.
+            array_splice($rows, $this->askedByVoice($draft) ? 0 : 1, 0, [[$b('btn_voice', 'voice')]]);
+        }
         // The AI could not answer: the consultant may pass the question to the experts (ExpertDesk).
         if (filled($context['question'] ?? null) && empty($context['expert_asked']) && ExpertDesk::available()) {
             $rows[] = [$b('btn_expert', 'expert')];
@@ -305,6 +319,7 @@ class ConsultantDesk
         }
         match ($m[2]) {
             'send' => $this->approve($draft),
+            'voice' => $this->approveVoice($draft),
             'fix' => $this->await($draft),
             'own' => $this->drop($draft),
             'expert' => $this->say(self::t($this->askExperts($draft) ? 'expert_asked' : 'expert_not_asked'), for: $draft),
@@ -416,18 +431,60 @@ class ConsultantDesk
         $this->say(self::t('fix_prompt', ['id' => $draft->id]), for: $draft);
     }
 
-    private function approve(AiShadowDraft $draft): void
+    /** "Send as voice": the text, then the same words as a voice message. No voice made = nothing is sent. */
+    private function approveVoice(AiShadowDraft $draft): void
     {
-        if (trim($draft->draft) === '') {
+        if (trim($draft->draft) === '' || $this->customerWroteMore($draft)) {
             return;
         }
-        // The customer wrote again (or changed a message) after this draft: shown before an outdated answer goes out.
+        $lock = Cache::lock('consultant-voice:'.$draft->id, 120);
+        if (! $lock->get()) {
+            return; // pressed twice: the first press is at work
+        }
+        try {
+            $awaiting = $draft->awaiting_at;
+            $this->api->call('sendChatAction', ['chat_id' => self::consultantId(), 'action' => 'record_voice']);
+            $language = (string) ($draft->context['language'] ?? ($draft->conversation->latestSession()->sales_state ?? [])['language'] ?? 'ru');
+            $audio = app(SpeechSynthesizer::class)->synthesize($draft->draft, $language, 'draft-'.$draft->id);
+            if ($audio === null) {
+                $this->say(self::t('voice_not_made'), for: $draft);
+
+                return;
+            }
+            $draft->refresh()->unsetRelation('conversation'); // making the voice took seconds: decided or replaced meanwhile?
+            if ($draft->status !== 'pending') {
+                $this->say(self::t('outdated', ['id' => $draft->id]));
+
+                return;
+            }
+            if ($draft->awaiting_at && $draft->awaiting_at->getTimestamp() !== $awaiting?->getTimestamp()) {
+                return; // "Correct" was pressed: they are asked what to change
+            }
+            $this->approve($draft, $audio);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** The customer wrote again (or changed a message) after this draft: shown once before an outdated answer goes out. */
+    private function customerWroteMore(AiShadowDraft $draft): bool
+    {
         $context = (array) $draft->context;
         $latest = SalesAssistant::unanswered($draft->conversation->latestSession());
         if ($draft->context !== null && $latest !== (string) ($context['asked'] ?? '') && ($context['warned'] ?? null) !== md5($latest)) {
             $draft->update(['context' => ['warned' => md5($latest)] + $context]);
             $this->say(self::t('newer', ['text' => e(mb_substr($latest, -500))]), for: $draft);
 
+            return true;
+        }
+
+        return false;
+    }
+
+    /** $audio: the draft read aloud, sent after the text. */
+    private function approve(AiShadowDraft $draft, ?string $audio = null): void
+    {
+        if (trim($draft->draft) === '' || $this->customerWroteMore($draft)) {
             return;
         }
         $name = TelegramUser::where('telegram_id', self::consultantId())->first()?->displayName() ?? 'Consultant';
@@ -437,7 +494,7 @@ class ConsultantDesk
             return;
         }
         $this->removeButtons($draft);
-        $this->say(self::t('sent'), for: $draft);
+        $this->say(self::t($audio === null ? 'sent' : (app(SalesAssistant::class)->speak($draft, $audio) ? 'sent_voice' : 'sent_no_voice')), for: $draft);
     }
 
     /** False when it was sent or replaced a moment ago. */

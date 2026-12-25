@@ -235,6 +235,10 @@ class TelegramRecorder
                     $messages[$i]['deleted'] = true;
                     $changed = true;
                 }
+                if (in_array($m['voice']['message_id'] ?? null, $ids, true) && ($m['connection'] ?? null) === (string) $connectionId) {
+                    $messages[$i]['voice']['deleted'] = true; // only the voice of an answer (SalesAssistant::speak)
+                    $changed = true;
+                }
             }
             if ($changed) {
                 $conversation->messages = $messages;
@@ -291,7 +295,9 @@ class TelegramRecorder
 
         // Telegram echoes the bot's own business messages; they are already recorded when sent.
         if (! $edited && $entry['message_id'] !== null && $role === 'bot'
-            && collect($messages)->contains(fn ($m) => is_array($m) && $same($m))) {
+            && collect($messages)->contains(fn ($m) => is_array($m) && ($same($m)
+                // the voice of an answer is kept on the answer's text (SalesAssistant::speak)
+                || (isset($m['voice']['message_id']) && $same(['message_id' => $m['voice']['message_id']] + $m))))) {
             return;
         }
 

@@ -119,6 +119,16 @@
                 @endif
             @else
                 <p class="whitespace-pre-line break-words">{{ $m['content'] }}</p>
+                {{-- The same answer sent as a voice message too ("Send as voice") --}}
+                @isset($m['voice'])
+                    <div x-data="{ shown: false }" class="mt-1 text-xs text-slate-600">
+                        <span class="font-medium">Also sent as a voice message{{ empty($m['voice']['deleted']) ? '' : ' (deleted in Telegram)' }}</span>
+                        @if(! empty($m['voice']['file_id']))
+                            <button type="button" x-show="! shown" @click="shown = true" class="font-medium underline hover:text-slate-900">Load</button>
+                            <template x-if="shown"><audio src="{{ route('admin.telegram.media', $m['voice']['file_id']) }}" controls class="mt-1 w-64 max-w-full"></audio></template>
+                        @endif
+                    </div>
+                @endisset
             @endif
 
             {{-- Time and status, bottom right like a messenger --}}

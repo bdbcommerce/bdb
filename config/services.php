@@ -51,6 +51,8 @@ return [
         'key' => env('NEURONAI_API_KEY'),
         'url' => rtrim((string) env('NEURONAI_BASE_URL', 'https://my.neuronai.uz/api/v1'), '/'),
         'language' => env('NEURONAI_LANGUAGE', 'auto'), // auto | uz | ru | en | kaa | kk …
+        // Text to speech ("Send as voice" on the consultant's card): key with tts:write, 0.3 credits per character.
+        'tts_voice' => env('NEURONAI_TTS_VOICE', 'rustam'), // an id from GET {url}/tts/voices
     ],
 
     // Older transcriber, used only without a NeuronAI key: Groq Whisper. Without GROQ_API_KEY the key of

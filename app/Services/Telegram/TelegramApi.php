@@ -224,6 +224,12 @@ class TelegramApi
         return $this->upload('sendPhoto', 'photo', $chatId, $contents, $filename, $extra, $timeout);
     }
 
+    /** Send a voice message (Ogg Opus). Null on failure, e.g. the person does not accept voice messages. */
+    public function sendVoice(int|string $chatId, string $contents, array $extra = [], int $timeout = 60): ?array
+    {
+        return $this->upload('sendVoice', 'voice', $chatId, $contents, 'voice.ogg', $extra, $timeout);
+    }
+
     private function upload(string $method, string $field, int|string $chatId, string $contents, string $filename, array $extra, int $timeout): ?array
     {
         if (! $this->configured()) {

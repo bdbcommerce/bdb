@@ -1559,4 +1559,37 @@ TXT;
 
         return true;
     }
+
+    /**
+     * The answer just sent from $draft, read aloud: a voice message replying to its text, in the same chat. Kept on the
+     * text's entry (`voice`: file_id, message_id), not as a message of its own: it says nothing new.
+     */
+    public function speak(AiShadowDraft $draft, string $audio): bool
+    {
+        $conversation = $draft->conversation->latestSession();
+        $entry = collect($conversation->messages ?? [])->last(fn ($m) => is_array($m) && ($m['role'] ?? null) === 'assistant' && ($m['content'] ?? null) === $draft->final);
+        if (! $entry || empty($entry['message_id'])) {
+            return false;
+        }
+        $premium = $conversation->viaOf($entry) === 'assistant';
+        $sent = $this->api->sendVoice($conversation->external_id, $audio, ['reply_parameters' => ['message_id' => $entry['message_id'], 'allow_sending_without_reply' => true]]
+            + ($premium ? ['business_connection_id' => $entry['connection'] ?? $conversation->viaConnectionId()] : []));
+        if ($sent === null) {
+            return false;
+        }
+        $conversation->refresh(); // a customer message may have been stored meanwhile
+        $messages = $conversation->messages ?? [];
+        foreach ($messages as $i => $m) {
+            if (is_array($m) && ($m['role'] ?? null) === 'assistant' && ($m['message_id'] ?? null) === $entry['message_id'] && $conversation->viaOf($m) === $conversation->viaOf($entry)) {
+                $messages[$i]['voice'] = ['file_id' => is_string($sent['voice']['file_id'] ?? null) ? $sent['voice']['file_id'] : null,
+                    'message_id' => is_numeric($sent['message_id'] ?? null) ? (int) $sent['message_id'] : null];
+            }
+        }
+        $conversation->messages = $messages;
+        $conversation->timestamps = false; // no new message: a session opened meanwhile stays the newest
+        $conversation->save();
+        $conversation->timestamps = true;
+
+        return true;
+    }
 }
