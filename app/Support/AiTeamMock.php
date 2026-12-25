@@ -12,11 +12,11 @@ class AiTeamMock
     public static function audits(): array
     {
         return [
-            ['id' => 418, 'employee' => 'Malika', 'customer' => 'Akmal · Oila Market', 'score' => 3, 'cause' => 'Prompt rule',
+            ['id' => 418, 'employee' => 'Rustam', 'customer' => 'Akmal · Oila Market', 'score' => 3, 'cause' => 'Prompt rule',
                 'note' => 'Suggested a model before asking about the cash desks.', 'fix' => 'Prompt v4 draft + test case'],
-            ['id' => 411, 'employee' => 'Malika', 'customer' => 'Dilnoza · pharmacy', 'score' => 5, 'cause' => null,
+            ['id' => 411, 'employee' => 'Rustam', 'customer' => 'Dilnoza · pharmacy', 'score' => 5, 'cause' => null,
                 'note' => 'Found the need, explained marking, handed over with a full summary.', 'fix' => null],
-            ['id' => 405, 'employee' => 'Malika', 'customer' => 'Bobur', 'score' => 2, 'cause' => 'Missing knowledge',
+            ['id' => 405, 'employee' => 'Rustam', 'customer' => 'Bobur', 'score' => 2, 'cause' => 'Missing knowledge',
                 'note' => 'Could not say whether the scale works with 1C — stayed silent twice.', 'fix' => 'Knowledge: "Our software"'],
         ];
     }

@@ -1,14 +1,14 @@
 <?php
 
 return [
-    'title' => 'Belgi — BDB yordamchisi',
+    'title' => 'Rustam — BDB yordamchisi',
     'status' => 'Onlayn · BDB maʼlumotlari asosida javob beradi',
     'launcher' => 'Chatni ochish',
     'close' => 'Chatni yopish',
     'reset' => 'Yangi suhbat',
     'placeholder' => 'Savolingizni yozing…',
     'send' => 'Yuborish',
-    'welcome' => 'Assalomu alaykum! Men Belgi, BDB yordamchisiman. Uskuna tanlashda yordam beraman, Asl Belgi markirovkasi haqida tushuntiraman yoki jamoamiz bilan bogʻlayman.',
+    'welcome' => 'Assalomu alaykum! Men Rustam, BDB yordamchisiman. Uskuna tanlashda yordam beraman, Asl Belgi markirovkasi haqida tushuntiraman yoki jamoamiz bilan bogʻlayman.',
     'error' => 'Kechirasiz, hozir javob bera olmadim. Telefon raqamingizni qoldiring, mutaxassisimiz qoʻngʻiroq qiladi.',
     'disclaimer' => 'AI yordamchi. Javoblar saytda eʼlon qilingan maʼlumotlarga asoslanadi.',
     'starters' => [
@@ -46,13 +46,13 @@ return [
     'tg_biz_ask_phone' => '🙌 Rahmat, :name! Telefon raqamingizni yozing, masalan +998 90 123 45 67.',
     'tg_biz_phone_invalid' => '📱 Telefon raqamini raqamlarda yozing, masalan +998 90 123 45 67.',
     'tg_biz_registered' => '✅ Rahmat! Maʼlumotlaringiz saqlandi.',
-    'tg_welcome' => '👋 Assalomu alaykum! Men Belgi, BDB yordamchisiman 🤖 Uskuna tanlashda yordam beraman, Asl Belgi markirovkasi haqida tushuntiraman yoki jamoamiz bilan bogʻlayman.',
+    'tg_welcome' => '👋 Assalomu alaykum! Men Rustam, BDB yordamchisiman 🤖 Uskuna tanlashda yordam beraman, Asl Belgi markirovkasi haqida tushuntiraman yoki jamoamiz bilan bogʻlayman.',
     'tg_thanks' => '🙏 Rahmat! Mutaxassisimiz tez orada qoʻngʻiroq qiladi 📞',
     'tg_language_changed' => '🌐 Til oʻzgartirildi.',
     'tg_request_call' => '📞 Qoʻngʻiroqni soʻrash',
     'tg_call_hint' => '👨‍💼 Mutaxassis bilan gaplashmoqchimisiz? “📞 Qoʻngʻiroqni soʻrash” tugmasini bosing.',
     'tg_followup' => "💬 Savolingizga javob «:question»:\n\n:answer",
-    'tg_guest_welcome' => '👋 Assalomu alaykum! Men Belgi, BDB yordamchisiman 🤖 Savolingizni hoziroq yozing 💬
+    'tg_guest_welcome' => '👋 Assalomu alaykum! Men Rustam, BDB yordamchisiman 🤖 Savolingizni hoziroq yozing 💬
 
 📝 Shaxsiy maslahat va mutaxassis qoʻngʻirogʻi uchun roʻyxatdan oʻting (ism va telefon) — «📝 Roʻyxatdan oʻtish» tugmasini bosing.',
     'tg_register' => '📝 Roʻyxatdan oʻtish',

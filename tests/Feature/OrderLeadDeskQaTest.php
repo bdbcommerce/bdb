@@ -170,7 +170,7 @@ class OrderLeadDeskQaTest extends TestCase
     public function test_sandbox_creates_no_orders(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->answer = $this->confirmReply() + ['temperature' => 'hot', 'quoted' => [['product' => 'Zebra', 'price' => '1']]];
         $this->actingAs($admin)->post(route('admin.ai-team.sandbox.start'), ['ai_employee_id' => $malika->id, 'prompt' => 'published', 'via' => 'bot']);
         $this->actingAs($admin)->post(route('admin.ai-team.sandbox.message', AiSandboxChat::sole()), ['message' => 'Ha, 901112233']);

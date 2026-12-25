@@ -125,16 +125,16 @@ class RoutingShadowLogicTest extends TestCase
         $this->setStatus('Javohir', 'live');
         $this->answers = [
             $this->answer(['reply' => 'Javohir yordam beradi.', 'hand_to' => 'support']),
-            $this->answer(['reply' => 'Malika yordam beradi.', 'hand_to' => 'sales']),
+            $this->answer(['reply' => 'Rustam yordam beradi.', 'hand_to' => 'sales']),
             $this->answer(['reply' => 'Unused']),
         ];
         $this->bot(1, 'Printer kerak, ham ishlamayapti');
 
-        $this->assertSame(['Malika yordam beradi.'], $this->sentTo('7001'));
+        $this->assertSame(['Rustam yordam beradi.'], $this->sentTo('7001'));
         $c = ChatConversation::sole();
         // Either the bounce is refused (kind stays support) or the new owner answers; today neither happens.
         $this->assertTrue(($c->sales_state['kind'] ?? 'sales') === 'support' || count($this->calls) === 3,
-            'kind flipped back to '.($c->sales_state['kind'] ?? 'sales').' after '.count($this->calls).' turns, the customer was told "Malika will help" and nobody answers');
+            'kind flipped back to '.($c->sales_state['kind'] ?? 'sales').' after '.count($this->calls).' turns, the customer was told "Rustam will help" and nobody answers');
     }
 
     /**
@@ -181,7 +181,7 @@ class RoutingShadowLogicTest extends TestCase
     /** 5. A manager answers the customer directly: the pending shadow draft stays pending and can still be sent afterwards. */
     public function test_manager_reply_makes_a_pending_draft_stale(): void
     {
-        $this->setStatus('Malika', 'shadow');
+        $this->setStatus('Rustam', 'shadow');
         $this->answers = [$this->answer(['reply' => 'Qanday etiketka kerak?'])];
         $this->bot(1, 'Etiketka kerak');
         $draft = AiShadowDraft::sole();
@@ -196,7 +196,7 @@ class RoutingShadowLogicTest extends TestCase
     /** 6. Shadow sales + live colleague: the colleague's sent answer does not make the sales hand-off draft stale. */
     public function test_live_colleague_reply_makes_the_shadow_handoff_draft_stale(): void
     {
-        $this->setStatus('Malika', 'shadow');
+        $this->setStatus('Rustam', 'shadow');
         $this->setStatus('Javohir', 'live');
         $this->answers = [
             $this->answer(['reply' => 'Javohir yordam beradi.', 'hand_to' => 'support']),
@@ -214,7 +214,7 @@ class RoutingShadowLogicTest extends TestCase
         TelegramBusinessConnection::create(['connection_id' => 'bc1', 'user_id' => '5000', 'user_chat_id' => '5000', 'is_enabled' => false, 'can_reply' => true]);
         $c = ChatConversation::create(['uuid' => 'u-1', 'channel' => 'business', 'external_id' => '7001', 'business_connection_id' => 'bc1', 'locale' => 'uz',
             'messages' => [['role' => 'user', 'content' => 'Salom', 'message_id' => 1, 'at' => now()->toIso8601String()]], 'message_count' => 1]);
-        $draft = AiShadowDraft::create(['chat_conversation_id' => $c->id, 'ai_employee_id' => AiEmployee::where('name', 'Malika')->value('id'), 'draft' => 'Salom!']);
+        $draft = AiShadowDraft::create(['chat_conversation_id' => $c->id, 'ai_employee_id' => AiEmployee::where('name', 'Rustam')->value('id'), 'draft' => 'Salom!']);
 
         $sent = app(SalesAssistant::class)->sendDraft($draft, 'Salom!', 'Aziz');
 

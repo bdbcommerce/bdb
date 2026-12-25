@@ -10,7 +10,7 @@
 
 <x-hero-frame path="bdb://rfid/uhf-gen2"
     :rows="[['EPC (SGTIN-96)', '3034F4A2…0B7C'], ['RSSI', '−52 dBm'], ['TAGS / SEC', '420'], ['ANTENNA', '4 / 4 OK'], ['INVENTORY', 'IN SYNC', true]]"
-    :chips="[['qr-code', 'GS1 · Data Matrix'], ['sparkles', 'AI · Belgi', true], ['cube', 'SSCC · Pallet']]">
+    :chips="[['qr-code', 'GS1 · Data Matrix'], ['sparkles', 'AI · Rustam', true], ['cube', 'SSCC · Pallet']]">
     <div class="relative mx-auto aspect-square w-full max-w-[240px]">
         {{-- Radio waves --}}
         @foreach(['0s', '-0.8s', '-1.6s'] as $delay)

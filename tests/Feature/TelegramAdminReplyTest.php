@@ -265,7 +265,7 @@ class TelegramAdminReplyTest extends TestCase
         ]);
         $this->actingAs($admin)->get(route('admin.chat-leads.index'))
             ->assertOk()
-            ->assertSeeInOrder(['Visitor:', 'Narxi qancha?', 'Belgi:', 'Maʼlumot yoʻq.', 'BDB team:', 'Narxi 1 200 000 soʻm.'], false);
+            ->assertSeeInOrder(['Visitor:', 'Narxi qancha?', 'Rustam:', 'Maʼlumot yoʻq.', 'BDB team:', 'Narxi 1 200 000 soʻm.'], false);
     }
 
     public function test_type_filter_keeps_status_filter_in_links_and_pagination(): void

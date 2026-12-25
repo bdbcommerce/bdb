@@ -96,12 +96,12 @@ class AiRoutingShadowTest extends TestCase
         $this->bot(1, 'Chek printer oq qog‘oz chiqaryapti');
 
         $this->assertCount(2, $this->calls);
-        $this->assertStringStartsWith('You are Malika', $this->calls[0]['system']);
+        $this->assertStringStartsWith('You are Rustam', $this->calls[0]['system']);
         $this->assertStringContainsString("# YOUR COLLEAGUES (hand the customer over with hand_to when the need is theirs)\n- Javohir, technical support — hand_to: support", $this->calls[0]['system']);
         $this->assertStringNotContainsString('Dilshod', $this->calls[0]['system'], 'a draft colleague is not offered');
         $this->assertStringStartsWith('You are Javohir, technical support', $this->calls[1]['system']);
         $this->assertStringNotContainsString('SALES PLAYBOOK', $this->calls[1]['system']);
-        $this->assertStringContainsString('your colleague Malika routed this chat to you', $this->calls[1]['data']);
+        $this->assertStringContainsString('your colleague Rustam routed this chat to you', $this->calls[1]['data']);
         $this->assertSame(['Salom, men Javohir. Printer modeli qanday?'], $this->sentTo('7001'));
 
         $c = ChatConversation::sole();
@@ -166,7 +166,7 @@ class AiRoutingShadowTest extends TestCase
     public function test_a_newer_turn_makes_the_waiting_draft_stale_and_a_shadow_sales_consultant_sends_nothing(): void
     {
         $this->draftsWait();
-        AiEmployee::where('name', 'Malika')->update(['status' => 'shadow']);
+        AiEmployee::where('name', 'Rustam')->update(['status' => 'shadow']);
         $this->answers = [$this->answer(['reply' => 'Birinchi']), $this->answer(['reply' => 'Ikkinchi'])];
         $this->bot(1, 'Salom');
         $this->bot(2, 'Etiketka kerak');

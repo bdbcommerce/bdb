@@ -1,14 +1,14 @@
 <?php
 
 return [
-    'title' => 'Belgi — BDB assistant',
+    'title' => 'Rustam — BDB assistant',
     'status' => 'Online · answers from BDB data',
     'launcher' => 'Open chat',
     'close' => 'Close chat',
     'reset' => 'New conversation',
     'placeholder' => 'Type your question…',
     'send' => 'Send',
-    'welcome' => "Hi! I'm Belgi, BDB's assistant. I can help you pick equipment, explain Asl Belgi marking, or connect you with our team.",
+    'welcome' => "Hi! I'm Rustam, BDB's assistant. I can help you pick equipment, explain Asl Belgi marking, or connect you with our team.",
     'error' => 'Sorry, I could not answer right now. Leave your phone number and our team will call you back.',
     'disclaimer' => 'AI assistant. Answers are based on information published on this site.',
     'starters' => [
@@ -46,13 +46,13 @@ return [
     'tg_biz_ask_phone' => '🙌 Thank you, :name! Please type your mobile phone number, e.g. +998 90 123 45 67.',
     'tg_biz_phone_invalid' => '📱 Please type the phone number in digits, e.g. +998 90 123 45 67.',
     'tg_biz_registered' => '✅ Thank you! We have saved your details.',
-    'tg_welcome' => "👋 Hi! I'm Belgi, BDB's assistant 🤖 I can help you pick equipment, explain Asl Belgi marking, or connect you with our team.",
+    'tg_welcome' => "👋 Hi! I'm Rustam, BDB's assistant 🤖 I can help you pick equipment, explain Asl Belgi marking, or connect you with our team.",
     'tg_thanks' => '🙏 Thank you! Our specialist will call you soon 📞',
     'tg_language_changed' => '🌐 Language changed.',
     'tg_request_call' => '📞 Request a call',
     'tg_call_hint' => '👨‍💼 Want to talk to a specialist? Tap “📞 Request a call”.',
     'tg_followup' => "💬 An answer to your question “:question”:\n\n:answer",
-    'tg_guest_welcome' => '👋 Hi! I\'m Belgi, BDB\'s assistant 🤖 Ask your question right away 💬
+    'tg_guest_welcome' => '👋 Hi! I\'m Rustam, BDB\'s assistant 🤖 Ask your question right away 💬
 
 📝 Register (name and phone) for a personal consultation and a call from our specialist — tap “📝 Register”.',
     'tg_register' => '📝 Register',

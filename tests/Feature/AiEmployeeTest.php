@@ -9,6 +9,7 @@ use App\Models\SalesAssistantSetting;
 use App\Models\User;
 use App\Support\AiEmployeeTemplates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /** AI employees: the three default cards, versioned role prompts, the platform rules and what the sales engine gets. */
@@ -23,7 +24,7 @@ class AiEmployeeTest extends TestCase
 
     private function malika(): AiEmployee
     {
-        return AiEmployee::where('name', 'Malika')->sole();
+        return AiEmployee::where('name', 'Rustam')->sole();
     }
 
     private function card(AiEmployee $e, array $override = []): array
@@ -35,14 +36,14 @@ class AiEmployeeTest extends TestCase
 
     public function test_three_default_employees_and_the_live_sales_consultant_in_the_engine_prompt(): void
     {
-        $this->assertSame(['Malika', 'Javohir', 'Dilshod'], AiEmployee::orderBy('sort')->pluck('name')->all());
+        $this->assertSame(['Rustam', 'Javohir', 'Dilshod'], AiEmployee::orderBy('sort')->pluck('name')->all());
         $this->assertTrue($this->malika()->isLive());
         $this->assertSame(1, $this->malika()->publishedPrompt()->version);
-        $this->assertSame('Malika', AiEmployee::live('sales')->name);
+        $this->assertSame('Rustam', AiEmployee::live('sales')->name);
         $this->assertNull(AiEmployee::live('support'), 'drafts never answer customers');
 
         $system = SalesAssistantSetting::current()->systemPrompt();
-        $this->assertStringStartsWith('You are Malika, sales consultant at BDB', $system);
+        $this->assertStringStartsWith('You are Rustam, sales consultant at BDB', $system);
         $this->assertStringContainsString('say honestly that you are BDB\'s AI assistant', $system);
         $this->assertStringContainsString("# HOW YOU TALK\nCharacter: Warm, Patient, Curious, Never pushes.\n- Formality: friendly and warm", $system);
         $this->assertStringContainsString('Never like this: "Берите эту модель', $system);
@@ -117,7 +118,7 @@ class AiEmployeeTest extends TestCase
     {
         $admin = $this->admin();
         $this->actingAs($admin)->get(route('admin.ai-employees.index'))->assertOk()
-            ->assertSee('Malika')->assertSee('Javohir')->assertSee('Dilshod')->assertSee('Add Nodira')->assertSee('Add Rustam')->assertSee('Platform rules');
+            ->assertSee('Rustam')->assertSee('Javohir')->assertSee('Dilshod')->assertSee('Add Nodira')->assertSee('Add Sardor')->assertSee('Platform rules');
         $this->actingAs($admin)->get(route('admin.ai-employees.create', ['template' => 'nodira']))->assertOk()->assertSee('Account manager')->assertSee('re-order');
 
         $t = AiEmployeeTemplates::all()['nodira'];
@@ -129,7 +130,7 @@ class AiEmployeeTest extends TestCase
         $this->actingAs($admin)->get(route('admin.ai-employees.index'))->assertDontSee('Add Nodira');
 
         $this->actingAs($admin)->put(route('admin.ai-team.rules'), ['platform_rules' => "You are {name} ({role}). Be kind.\n<b>x</b>"])->assertSessionHasNoErrors();
-        $this->assertStringStartsWith('You are Malika (sales consultant). Be kind.', SalesAssistantSetting::current()->systemPrompt());
+        $this->assertStringStartsWith('You are Rustam (sales consultant). Be kind.', SalesAssistantSetting::current()->systemPrompt());
         $this->actingAs($admin)->get(route('admin.ai-employees.index'))->assertSee('&lt;b&gt;x&lt;/b&gt;', false)->assertSee('Reset to default');
         $this->actingAs($admin)->put(route('admin.ai-team.rules'), ['platform_rules' => '']);
         $this->assertNull(SalesAssistantSetting::current()->platform_rules);
@@ -144,5 +145,24 @@ class AiEmployeeTest extends TestCase
         $this->assertNotEquals(200, $this->actingAs($user)->get(route('admin.ai-employees.edit', $m))->status());
         $this->actingAs($user)->put(route('admin.ai-team.rules'), ['platform_rules' => 'x']);
         $this->assertNull(SalesAssistantSetting::current()->platform_rules);
+    }
+
+    /** Production still has the names of before: the migration renames them, also inside edited prompts. */
+    public function test_the_rename_migration_changes_the_old_names_and_can_be_undone(): void
+    {
+        $migration = require database_path('migrations/2026_12_25_100000_rename_ai_assistant_to_rustam.php');
+        $migration->down();
+        $sales = AiEmployee::where('name', 'Malika')->sole();
+        $sales->update(['say' => 'Меня зовут Malika. Men Malikaman.']);
+        AiEmployee::where('name', 'Dilshod')->update(['name' => 'Rustam']); // another employee may have the name already
+        SalesAssistantSetting::current()->update(['prompt' => 'You are Malika. We know Malikaxon.']);
+        DB::table('ai_instructions')->insert(['kind' => 'prompt', 'title' => 'Main', 'content' => 'You are Belgi. Asl Belgi stays.', 'channel' => 'all', 'created_at' => now(), 'updated_at' => now()]);
+
+        $migration->up();
+
+        $this->assertSame(['Rustam', 'Меня зовут Rustam. Men Rustamman.'], [$sales->refresh()->name, $sales->say]);
+        $this->assertSame('You are Rustam. We know Malikaxon.', SalesAssistantSetting::current()->fresh()->prompt);
+        $this->assertTrue(DB::table('ai_instructions')->where('content', 'You are Rustam. Asl Belgi stays.')->exists());
+        $this->assertSame(['Javohir', 'Sardor'], AiEmployee::where('id', '!=', $sales->id)->orderBy('sort')->pluck('name')->all());
     }
 }

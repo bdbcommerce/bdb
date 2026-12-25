@@ -8,7 +8,7 @@
 <div class="w-full space-y-6">
     @include('admin.ai-team._mock')
 
-    <p class="text-sm text-slate-600 max-w-3xl">Every day Rustam (the AI head of sales) and you review a sample of real dialogues with one score sheet. Each mistake gets a cause, and the cause decides the fix: missing knowledge → a knowledge entry, a prompt rule → a new prompt draft, any mistake → a test case so it is checked from then on.</p>
+    <p class="text-sm text-slate-600 max-w-3xl">Every day Sardor (the AI head of sales) and you review a sample of real dialogues with one score sheet. Each mistake gets a cause, and the cause decides the fix: missing knowledge → a knowledge entry, a prompt rule → a new prompt draft, any mistake → a test case so it is checked from then on.</p>
 
     <div class="grid gap-4 lg:grid-cols-3">
         <section class="bg-white border border-slate-200 rounded-xl overflow-hidden" aria-labelledby="sample-h">
@@ -26,7 +26,7 @@
         </section>
 
         <section class="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 space-y-4" aria-labelledby="sheet-h">
-            <h2 id="sheet-h" class="text-sm font-semibold text-slate-900">Score sheet — dialogue #418 (Malika)</h2>
+            <h2 id="sheet-h" class="text-sm font-semibold text-slate-900">Score sheet — dialogue #418 (Rustam)</h2>
             <table class="w-full text-sm">
                 <caption class="sr-only">Checklist scores</caption>
                 <tbody class="divide-y divide-slate-100">

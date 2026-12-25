@@ -1,4 +1,4 @@
-{{-- Belgi — AI chat assistant widget --}}
+{{-- Rustam — AI chat assistant widget --}}
 @php
     $chatLocale = app()->getLocale();
     $routeName  = request()->route()?->getName();

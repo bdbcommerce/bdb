@@ -17,7 +17,7 @@
 
 <x-hero-frame path="bdb://fiscal/receipt"
     :rows="[['FISCAL SIGN', '8 0412 7735 19'], ['RECEIPT', '№ 000248'], ['VAT', '12 %'], ['MARKING', 'CHECKED'], ['TAX SERVICE', 'SENT', true]]"
-    :chips="[['qr-code', 'Asl Belgi · Code'], ['sparkles', 'AI · Belgi', true], ['receipt-percent', 'Online · Fiscal']]">
+    :chips="[['qr-code', 'Asl Belgi · Code'], ['sparkles', 'AI · Rustam', true], ['receipt-percent', 'Online · Fiscal']]">
     <div class="relative mx-auto aspect-square w-full max-w-[240px]">
         {{-- Receipt with a torn (zigzag) bottom edge --}}
         <div class="absolute inset-y-0 left-1/2 w-[72%] -translate-x-1/2 drop-shadow-md">

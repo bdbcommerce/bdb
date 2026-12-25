@@ -9,6 +9,7 @@
     @if (filled($draft->context['note'] ?? null))<p class="text-xs text-slate-600"><b>AI's note:</b> {{ $draft->context['note'] }}</p>@endif
     @if (filled($draft->context['question'] ?? null))<p class="text-xs text-slate-600"><b>The AI is not sure about:</b> {{ $draft->context['question'] }}</p>@endif
     @if ($draft->kind === 'instruction' && $draft->draft === '')<p class="text-xs text-slate-600">{{ ! empty($draft->context['failed']) ? 'The AI could not prepare an answer.' : 'The AI needs an instruction.' }} The consultant is asked in Telegram how to handle this customer; you can also answer here.</p>@endif
+    @if (! empty($draft->context['location']))<p class="text-xs text-slate-600">A map pin of our office is sent after the reply.</p>@endif
     <form method="POST" action="{{ route('admin.ai-team.shadow.send', $draft) }}" class="space-y-2">
         @csrf
         <input type="hidden" name="draft_id" value="{{ $draft->id }}">

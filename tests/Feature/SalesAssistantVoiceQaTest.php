@@ -348,7 +348,7 @@ class SalesAssistantVoiceQaTest extends TestCase
     public function test_in_shadow_mode_the_answer_to_a_voice_is_a_draft_and_nothing_is_sent(): void
     {
         $this->draftsWait();
-        AiEmployee::where('name', 'Malika')->update(['status' => 'shadow']);
+        AiEmployee::where('name', 'Rustam')->update(['status' => 'shadow']);
         $this->bot(1, $this->voice());
 
         $conversation = ChatConversation::sole();

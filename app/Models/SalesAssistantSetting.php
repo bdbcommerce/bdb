@@ -16,6 +16,9 @@ class SalesAssistantSetting extends Model
 {
     public const TZ = 'Asia/Tashkent';
 
+    /** The customer's language is not known (only a number, a photo, "ok"…): Uzbek. */
+    public const DEFAULT_LANGUAGE = 'uz';
+
     public const MODES = ['on' => 'On', 'off' => 'Off'];
 
     public const MODELS = ['claude-haiku-5-5' => 'Claude Haiku 5.5 (fast, low cost)', 'claude-sonnet-5-5' => 'Claude Sonnet 5.5', 'claude-opus-5-5' => 'Claude Opus 5.5 (best, highest cost)'];
@@ -298,7 +301,7 @@ class SalesAssistantSetting extends Model
     /** The polite note sent once outside working hours, in the customer's language. */
     public function offHoursNote(string $locale, ?Carbon $now = null): string
     {
-        $locale = in_array($locale, ['uz', 'ru', 'en'], true) ? $locale : 'ru';
+        $locale = in_array($locale, ['uz', 'ru', 'en'], true) ? $locale : self::DEFAULT_LANGUAGE;
         $now = ($now ?? now())->copy()->setTimezone(self::TZ);
         $open = $this->nextOpening($now);
         $days = (int) $now->copy()->startOfDay()->diffInDays($open->copy()->startOfDay());

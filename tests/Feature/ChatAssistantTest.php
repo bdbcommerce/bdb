@@ -80,7 +80,7 @@ class ChatAssistantTest extends TestCase
 
     public function test_widget_renders_on_public_pages(): void
     {
-        $this->get('/ru/brands')->assertOk()->assertSee('belgiChat', false)->assertSee('Belgi — ассистент BDB');
+        $this->get('/ru/brands')->assertOk()->assertSee('belgiChat', false)->assertSee('Rustam — ассистент BDB');
     }
 
     public function test_admin_can_manage_knowledge(): void

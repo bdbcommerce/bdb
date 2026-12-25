@@ -70,7 +70,7 @@ class AiTestCaseQaTest extends TestCase
 
     private function malikaWithGradedDraft(): AiEmployee
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->actingAs($this->admin())->post(route('admin.ai-employees.draft', $malika), ['prompt' => 'Ask about the business first.']);
         app(TestRunner::class)->queue($malika, 'draft', 'QA');
         app(TestRunner::class)->processQueued();
@@ -82,7 +82,7 @@ class AiTestCaseQaTest extends TestCase
 
     public function test_malformed_judge_json_is_a_failed_run_not_a_zero_score(): void
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->judgeText = 'Sorry, I cannot grade this.';
         app(TestRunner::class)->queue($malika, 'published', 'QA');
         app(TestRunner::class)->processQueued();
@@ -93,14 +93,14 @@ class AiTestCaseQaTest extends TestCase
 
     public function test_deleting_an_employee_does_not_turn_its_cases_into_cases_for_everyone(): void
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $javohir = AiEmployee::where('name', 'Javohir')->sole();
         $before = AiTestCase::query()->for($malika)->count();
         $this->actingAs($this->admin())->delete(route('admin.ai-employees.destroy', $javohir))->assertRedirect();
         $this->assertModelMissing($javohir);
 
         $this->assertSame($before, AiTestCase::query()->for($malika)->count(),
-            "Javohir's case is now ai_employee_id = null = 'Every employee' and gates Malika's publish");
+            "Javohir's case is now ai_employee_id = null = 'Every employee' and gates Rustam's publish");
     }
 
     public function test_editing_a_case_invalidates_runs_graded_on_the_old_script(): void
@@ -118,20 +118,20 @@ class AiTestCaseQaTest extends TestCase
 
     public function test_migration_seed_does_not_make_cases_global_when_an_employee_name_is_missing(): void
     {
-        DB::table('ai_employees')->where('name', 'Malika')->update(['name' => 'Madina']);
+        DB::table('ai_employees')->where('name', 'Rustam')->update(['name' => 'Madina']);
         $migration = require database_path('migrations/2026_11_23_130000_create_ai_test_tables.php');
         $migration->down();
         $migration->up();
 
         $this->assertSame(1, AiTestCase::whereNull('ai_employee_id')->count(),
-            "Malika's 3 starter cases were seeded as 'Every employee' because her name was not found");
+            "Rustam's 3 starter cases were seeded as 'Every employee' because her name was not found");
     }
 
     // ---- Checks that pass ----
 
     public function test_judge_missing_or_garbage_items_fail_only_those_items(): void
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->judgeText = json_encode(['results' => [['item' => 1, 'pass' => true, 'reason' => 'ok'], 'junk', ['item' => 99, 'pass' => true, 'reason' => 'x'],
             ['item' => 2, 'pass' => 'true', 'reason' => ['array']]]]);
         $case = AiTestCase::where('name', 'Asks the price right away')->sole(); // 3 items
@@ -149,7 +149,7 @@ class AiTestCaseQaTest extends TestCase
 
     public function test_lock_stuck_runs_and_daily_limit(): void
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $runner = app(TestRunner::class);
         $this->assertSame(4, $runner->queue($malika, 'published', 'QA'));
 
@@ -180,7 +180,7 @@ class AiTestCaseQaTest extends TestCase
 
     public function test_gate_with_inactive_and_deleted_cases_and_unpublished_versions(): void
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->actingAs($admin = $this->admin())->post(route('admin.ai-employees.draft', $malika), ['prompt' => 'Draft text.']);
         $draft = $malika->draftPrompt();
         $this->assertStringContainsString('0 of 4', TestRunner::gate($malika, $draft));
@@ -247,11 +247,11 @@ class AiTestCaseQaTest extends TestCase
         $admin = $this->admin();
         $xss = '<script>alert(1)</script>';
         $this->actingAs($admin)->post(route('admin.ai-test-cases.store'), ['name' => "N{$xss}", 'via' => 'bot', 'is_active' => '1',
-            'ai_employee_id' => AiEmployee::where('name', 'Malika')->value('id'),
+            'ai_employee_id' => AiEmployee::where('name', 'Rustam')->value('id'),
             'turns_text' => "T{$xss}", 'criteria_text' => "C{$xss}"]);
         $this->judgeReason = "R{$xss}";
         $this->reply = "A{$xss}";
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         AiTestCase::where('name', '!=', "N{$xss}")->update(['is_active' => false]);
         app(TestRunner::class)->queue($malika, 'published', 'QA');
         app(TestRunner::class)->processQueued();
@@ -271,7 +271,7 @@ class AiTestCaseQaTest extends TestCase
     public function test_access_control_and_sidebar_state(): void
     {
         $case = AiTestCase::first();
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $run = AiTestRun::create(['ai_test_case_id' => $case->id, 'ai_employee_id' => $malika->id, 'ai_employee_prompt_id' => $malika->publishedPrompt()->id,
             'prompt_version' => 1, 'prompt_hash' => md5($malika->publishedPrompt()->prompt), 'status' => 'failed', 'error' => 'x']);
         $gets = [route('admin.ai-test-cases.index'), route('admin.ai-test-cases.create'), route('admin.ai-test-cases.edit', $case), route('admin.ai-test-runs.show', $run)];

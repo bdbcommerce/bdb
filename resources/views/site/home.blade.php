@@ -435,7 +435,7 @@
                             <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 6v12M7 6v12M9.5 6v12M13 6v12M15 6v12M18 6v12M20 6v12"/></svg>
                         </span>
                         <div>
-                            <p class="text-sm font-semibold text-gray-900">Belgi</p>
+                            <p class="text-sm font-semibold text-gray-900">Rustam</p>
                             <p class="text-xs text-gray-500">{{ __('site.assistant.status') }}</p>
                         </div>
                     </div>

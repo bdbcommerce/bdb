@@ -33,7 +33,7 @@ class DemoAiTeamSeeder extends Seeder
         if (TelegramUser::where('telegram_id', (string) (self::ID + 1))->exists()) {
             return;
         }
-        $malika = AiEmployee::where('name', 'Malika')->first();
+        $malika = AiEmployee::where('name', 'Rustam')->first();
 
         // --- Contacts: clients, a supplier, one not assigned yet, and two employees who answer the AI's questions.
         $u = fn (int $n, array $a) => TelegramUser::create($a + ['telegram_id' => (string) (self::ID + $n), 'locale' => 'ru', 'step' => TelegramUser::STEP_DONE,
@@ -179,6 +179,6 @@ class DemoAiTeamSeeder extends Seeder
     private function messages(array $lines): array
     {
         return array_values(array_map(fn (array $l, int $i) => ['role' => $l[0], 'content' => $l[1], 'at' => now()->subMinutes($l[2])->toIso8601String(), 'message_id' => 100 + $i]
-            + ($l[0] === 'assistant' ? ['employee' => 'Malika'] : []), $lines, array_keys($lines)));
+            + ($l[0] === 'assistant' ? ['employee' => 'Rustam'] : []), $lines, array_keys($lines)));
     }
 }

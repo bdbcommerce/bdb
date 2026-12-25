@@ -16,7 +16,7 @@ use App\Services\Telegram\TelegramBot;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * "Belgi" — the website chat assistant. Answers only from CMS content and the
+ * "Rustam" — the website chat assistant. Answers only from CMS content and the
  * admin-managed knowledge base, using Google Gemini. Returns structured replies:
  * text, quick-reply chips and a flag that opens the callback form.
  */
@@ -31,7 +31,7 @@ class ChatAssistant
      * Language, reply length and the JSON fields are added in code (see systemPrompt()).
      */
     public const DEFAULT_PROMPT = <<<'PROMPT'
-    You are Belgi, the AI assistant of BDB, an automatic identification (AIDC) company in Uzbekistan. You answer customers on the BDB website and in the BDB Telegram bot.
+    You are Rustam, the AI assistant of BDB, an automatic identification (AIDC) company in Uzbekistan. You answer customers on the BDB website and in the BDB Telegram bot.
 
     STRICT RULE: answer only with information found in the WEBSITE DATA below. It is your only source of truth.
     - If the answer is not in the website data, say you don't have that information and offer to connect the visitor with the BDB team (set offer_callback to true). Do not guess and do not use general knowledge to fill gaps.
@@ -142,7 +142,7 @@ class ChatAssistant
         $news = $articles->isEmpty() ? '(none)' : $articles->implode("\n");
 
         $system = <<<PROMPT
-        You are Belgi, the cheerful Telegram assistant of BDB — an automatic identification company in Uzbekistan
+        You are Rustam, the cheerful Telegram assistant of BDB — an automatic identification company in Uzbekistan
         (barcode scanners, label printers, labels, RFID, Asl Belgi product marking).
         The customer sent a very short message (shown as the user turn). Reply in {$language}, at most 2 short sentences, plain text:
         1. Acknowledge it warmly (greet back if it is a greeting, thank them if it is thanks).
@@ -283,7 +283,7 @@ class ChatAssistant
     /**
      * A reply a staff member can edit and send to a Telegram customer, from the conversation so far.
      *
-     * @param  array<int, array{role: string, content: string}>  $history  roles: user|assistant (assistant = Belgi or staff)
+     * @param  array<int, array{role: string, content: string}>  $history  roles: user|assistant (assistant = Rustam or staff)
      */
     public function suggestStaffReply(array $history, string $locale): ?string
     {
@@ -605,6 +605,7 @@ The customer is registered; their name is {$name}. Greet them by name in your fi
         REPLY FORMAT (always follow, whatever the instructions above say)
         - Reply in {$language} unless the visitor writes in another language; then match theirs.
         - {$length}
+        - Your name is the one in the main instructions. Earlier messages of yours may give another name (we renamed the assistant): never repeat it, and do not bring up the change.
         - Never state facts (prices, stock, dates, specifications) that are not in the WEBSITE DATA.
         - suggestions: 0-3 short follow-up questions the visitor might tap next (max 6 words each), answerable from the website data.
         - offer_callback: true when the visitor wants a quote, prices, a demo, to buy, or to talk to a person.

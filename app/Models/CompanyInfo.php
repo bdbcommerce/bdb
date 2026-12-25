@@ -247,6 +247,22 @@ class CompanyInfo extends Model
         return null;
     }
 
+    /**
+     * The office itself [latitude, longitude], for a pin sent to a customer: only a marked point (pasted coordinates,
+     * a pin, "what's here"), never the centre of the map view, which may be streets away.
+     */
+    public function officePoint(): ?array
+    {
+        parse_str((string) self::yandexMapQuery($this->map_embed), $query);
+        foreach ([$query['pt'] ?? null, $query['whatshere']['point'] ?? null] as $point) {
+            if (is_string($point) && preg_match('/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/', $point, $m) && abs((float) $m[2]) <= 90 && abs((float) $m[1]) <= 180) {
+                return [(float) $m[2], (float) $m[1]];
+            }
+        }
+
+        return null;
+    }
+
     /** The same place opened in Yandex Maps (route planning, the mobile app…). */
     public function yandexMapLink(): ?string
     {

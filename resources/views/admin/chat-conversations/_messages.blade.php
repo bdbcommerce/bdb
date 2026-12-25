@@ -119,10 +119,13 @@
                 @endif
             @else
                 <p class="whitespace-pre-line break-words">{{ $m['content'] }}</p>
-                {{-- The same answer sent as a voice message too ("Send as voice") --}}
+                @isset($m['location']['latitude'])
+                    <p class="mt-1 text-xs text-slate-600"><a href="https://yandex.uz/maps/?pt={{ $m['location']['longitude'] }},{{ $m['location']['latitude'] }}&z=17" target="_blank" rel="noopener" class="font-medium underline hover:text-slate-900">Map pin of our office sent</a>{{ empty($m['location']['deleted']) ? '' : ' (deleted in Telegram)' }}</p>
+                @endisset
+                {{-- "Send as voice": the customer got these words as a voice message --}}
                 @isset($m['voice'])
                     <div x-data="{ shown: false }" class="mt-1 text-xs text-slate-600">
-                        <span class="font-medium">Also sent as a voice message{{ empty($m['voice']['deleted']) ? '' : ' (deleted in Telegram)' }}</span>
+                        <span class="font-medium">{{ isset($m['voice']['message_id']) ? 'Also sent as a voice message' : 'Sent as a voice message (the text was not sent)' }}</span>
                         @if(! empty($m['voice']['file_id']))
                             <button type="button" x-show="! shown" @click="shown = true" class="font-medium underline hover:text-slate-900">Load</button>
                             <template x-if="shown"><audio src="{{ route('admin.telegram.media', $m['voice']['file_id']) }}" controls class="mt-1 w-64 max-w-full"></audio></template>

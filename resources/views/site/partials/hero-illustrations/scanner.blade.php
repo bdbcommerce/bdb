@@ -17,7 +17,7 @@
 
 <x-hero-frame path="bdb://scan/datamatrix"
     :rows="[['GTIN (01)', '04780000123457'], ['SERIAL (21)', 'BDB7Q2XK9'], ['ASL BELGI', 'VERIFIED', true]]"
-    :chips="[['signal', 'RFID · UHF Gen2'], ['sparkles', 'AI · Belgi', true], ['printer', 'GS1 · 300 dpi']]">
+    :chips="[['signal', 'RFID · UHF Gen2'], ['sparkles', 'AI · Rustam', true], ['printer', 'GS1 · 300 dpi']]">
     <div class="relative mx-auto aspect-square w-full max-w-[240px]">
         {{-- Corner brackets (echo the logo frames) --}}
         <svg class="absolute -inset-4 size-[calc(100%+2rem)] text-brand-600" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.2" preserveAspectRatio="none">

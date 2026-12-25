@@ -62,7 +62,7 @@ class AiTestCaseTest extends TestCase
     public function test_starter_cases_runs_grading_and_the_publish_gate(): void
     {
         $admin = $this->admin();
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->assertSame(6, AiTestCase::count());
         $this->assertSame(4, AiTestCase::query()->for($malika)->count(), 'her 3 cases and the one for every employee');
 
@@ -75,7 +75,7 @@ class AiTestCaseTest extends TestCase
         $this->assertSame(4, AiTestRun::where('status', 'done')->where('score', 100)->count());
         $turns = collect(AiTestCase::query()->for($malika)->get())->sum(fn ($c) => count($c->turns));
         $this->assertCount($turns + 4, $this->calls, 'one call per customer turn, one grading per case');
-        $this->assertStringStartsWith('You are Malika', $this->calls[0]['system']);
+        $this->assertStringStartsWith('You are Rustam', $this->calls[0]['system']);
 
         $this->judgePasses = false;
         $this->actingAs($admin)->post(route('admin.ai-employees.tests', [$malika, 'draft']));

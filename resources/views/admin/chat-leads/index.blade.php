@@ -69,7 +69,7 @@
                         <div x-show="open" x-cloak class="mt-3 space-y-1.5 text-sm bg-slate-50 border border-slate-100 rounded-lg p-3">
                             @foreach($chat as $m)
                                 @php $role = is_string($m['role'] ?? null) ? $m['role'] : 'user'; @endphp
-                                <p class="break-words"><span class="text-xs font-semibold {{ $role === 'user' ? 'text-slate-900' : 'text-slate-400' }}">{{ match($role) { 'user' => 'Visitor', 'admin' => 'BDB team', default => 'Belgi' } }}:</span> {{ $m['content'] }}</p>
+                                <p class="break-words"><span class="text-xs font-semibold {{ $role === 'user' ? 'text-slate-900' : 'text-slate-400' }}">{{ match($role) { 'user' => 'Visitor', 'admin' => 'BDB team', default => 'Rustam' } }}:</span> {{ $m['content'] }}</p>
                             @endforeach
                         </div>
                     @elseif($detailRows || $detailItems)

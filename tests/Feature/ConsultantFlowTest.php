@@ -9,6 +9,7 @@ use App\Models\ChatConversation;
 use App\Models\Client;
 use App\Models\ClientReminder;
 use App\Models\ClientRequest;
+use App\Models\CompanyInfo;
 use App\Models\CompanyLink;
 use App\Models\ExpertQuestion;
 use App\Models\SalesAssistantSetting;
@@ -330,6 +331,24 @@ class ConsultantFlowTest extends TestCase
         $this->assertStringContainsString('Срочно нужен принтер', $this->to(self::CONSULTANT)[0]);
         $this->artisan('sales:assistant-tick');
         $this->assertCount(1, $this->calls);
+    }
+
+    public function test_the_ai_asks_for_the_map_pin_and_it_is_offered_only_when_our_map_is_set(): void
+    {
+        $this->known();
+        $this->answers = [['reply' => 'Навои 1', 'send_location' => true], ['reply' => 'Навои 1', 'send_location' => true]];
+        $this->write('Где вы находитесь?');
+        $this->assertArrayNotHasKey('location', AiShadowDraft::latest('id')->first()->context);
+
+        $this->assertStringContainsString('no exact map point', last($this->to(self::CONSULTANT)));
+        // The centre of the map view is not the office.
+        $this->assertNull((new CompanyInfo(['map_embed' => 'https://yandex.uz/maps/?ll=69.3,41.3&z=12']))->officePoint());
+        $this->assertSame([41.31, 69.24], (new CompanyInfo(['map_embed' => 'https://yandex.uz/maps/?ll=69.3,41.3&whatshere[point]=69.24,41.31']))->officePoint());
+
+        CompanyInfo::instance()->update(['map_embed' => '41.311081, 69.240562']);
+        $this->write('Скиньте локацию');
+        $this->assertTrue(AiShadowDraft::latest('id')->first()->context['location']);
+        $this->assertStringContainsString('pt=69.240562,41.311081', last($this->to(self::CONSULTANT)));
     }
 
     public function test_a_premium_chat_goes_the_same_way_and_the_owner_answering_drops_the_card(): void

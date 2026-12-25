@@ -45,14 +45,14 @@ class AiEmployeeShadowFirstTest extends TestCase
 
     public function test_publishing_a_new_prompt_for_a_live_employee_puts_it_back_in_shadow(): void
     {
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->assertSame('live', $malika->status);
 
-        $this->actingAs($this->admin)->post(route('admin.ai-employees.draft', $malika), ['prompt' => 'A changed role prompt for Malika.', 'note' => 'tone'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post(route('admin.ai-employees.draft', $malika), ['prompt' => 'A changed role prompt for Rustam.', 'note' => 'tone'])->assertSessionHasNoErrors();
         $this->actingAs($this->admin)->post(route('admin.ai-employees.publish', $malika))
             ->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'back in Shadow'));
         $this->assertSame('shadow', $malika->refresh()->status);
-        $this->assertSame('A changed role prompt for Malika.', $malika->publishedPrompt()->prompt);
+        $this->assertSame('A changed role prompt for Rustam.', $malika->publishedPrompt()->prompt);
     }
 
     public function test_publishing_for_a_draft_or_shadow_employee_keeps_its_status(): void

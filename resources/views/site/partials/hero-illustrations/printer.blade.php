@@ -12,7 +12,7 @@
 
 <x-hero-frame path="bdb://print/gs1-128"
     :rows="[['RESOLUTION', '300 dpi'], ['SPEED', '152 mm/s'], ['LABEL', '58 × 40 mm'], ['RIBBON', 'WAX/RESIN'], ['PRINT JOB', 'COMPLETED', true]]"
-    :chips="[['qr-code', 'GS1 · DataMatrix'], ['sparkles', 'AI · Belgi', true], ['signal', 'RFID · Inlay']]">
+    :chips="[['qr-code', 'GS1 · DataMatrix'], ['sparkles', 'AI · Rustam', true], ['signal', 'RFID · Inlay']]">
     <div class="relative mx-auto aspect-square w-full max-w-[240px]">
         {{-- Printer body --}}
         <div class="absolute inset-x-0 top-0 h-[42%] rounded-2xl border-2 border-gray-900 bg-white shadow-lg shadow-gray-900/10">

@@ -6,7 +6,7 @@
 
 <x-hero-frame path="bdb://trace/aggregation"
     :rows="[['SSCC (00)', '147800001234567895'], ['UNITS', '6 → 2 → 1'], ['LEVEL', 'PALLET'], ['STATUS', 'SHIPPED'], ['CHAIN', 'TRACEABLE', true]]"
-    :chips="[['qr-code', 'Unit · DataMatrix'], ['sparkles', 'AI · Belgi', true], ['truck', 'Logistics · EDI']]">
+    :chips="[['qr-code', 'Unit · DataMatrix'], ['sparkles', 'AI · Rustam', true], ['truck', 'Logistics · EDI']]">
     <div class="relative mx-auto aspect-square w-full max-w-[240px]">
         <svg viewBox="0 0 240 240" class="size-full" fill="none">
             {{-- Links (marching dashes show the packing direction) --}}

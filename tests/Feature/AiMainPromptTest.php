@@ -35,7 +35,7 @@ class AiMainPromptTest extends TestCase
     {
         $prompt = $this->preview();
 
-        $this->assertStringStartsWith('You are Belgi', $prompt);
+        $this->assertStringStartsWith('You are Rustam', $prompt);
         $this->assertStringContainsString('STRICT RULE', $prompt);
         $this->assertStringContainsString('REPLY FORMAT', $prompt);
         $this->assertStringContainsString('Reply in Russian', $prompt);
@@ -49,7 +49,7 @@ class AiMainPromptTest extends TestCase
         $this->preview(); // fill the cache
 
         $this->actingAs($this->admin())->put(route('admin.ai-instructions.update', $main), [
-            'content' => "You are Belgi from BDB. CUSTOM-MAIN-PROMPT\n- Only use website data.",
+            'content' => "You are Rustam from BDB. CUSTOM-MAIN-PROMPT\n- Only use website data.",
             // Ignored for the main prompt:
             'kind' => 'rules', 'channel' => 'web', 'title' => 'Hacked',
         ])->assertRedirect(route('admin.ai-instructions.index'));
@@ -61,7 +61,7 @@ class AiMainPromptTest extends TestCase
 
         foreach (['web', 'telegram'] as $channel) {
             $prompt = $this->preview($channel);
-            $this->assertStringStartsWith('You are Belgi from BDB. CUSTOM-MAIN-PROMPT', $prompt);
+            $this->assertStringStartsWith('You are Rustam from BDB. CUSTOM-MAIN-PROMPT', $prompt);
             $this->assertStringNotContainsString(ChatAssistant::DEFAULT_PROMPT, $prompt);
             $this->assertStringContainsString('REPLY FORMAT', $prompt, 'the technical part is always added');
         }
@@ -71,7 +71,7 @@ class AiMainPromptTest extends TestCase
     {
         $prompt = $this->preview();
 
-        $this->assertSame(1, substr_count($prompt, 'You are Belgi'));
+        $this->assertSame(1, substr_count($prompt, 'You are Rustam'));
         $this->assertStringNotContainsString('### Main prompt', $prompt);
     }
 

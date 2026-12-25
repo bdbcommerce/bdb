@@ -119,7 +119,7 @@ class AiTraceTest extends TestCase
     public function test_sandbox_confirmation_only_says_what_would_happen(): void
     {
         $admin = $this->admin();
-        $malika = AiEmployee::where('name', 'Malika')->sole();
+        $malika = AiEmployee::where('name', 'Rustam')->sole();
         $this->answer = self::reply(['reply' => 'Rahmat!', 'stage' => 'handed_over', 'confirmed' => true, 'unknown_question' => 'Does it work with 1C?',
             'customer' => ['first_name' => 'Ali', 'last_name' => '', 'phone' => '901112233', 'city' => '', 'company' => '']]);
         $this->actingAs($admin)->post(route('admin.ai-team.sandbox.start'), ['ai_employee_id' => $malika->id, 'prompt' => 'published', 'via' => 'bot']);
@@ -169,12 +169,12 @@ class AiTraceTest extends TestCase
         $c = ChatConversation::sole();
         $this->assertSame(['live', 'shadow', 'reply', $c->id], [$trace->source, $trace->status, $trace->kind, $trace->chat_conversation_id]);
         $this->assertSame('Chek printer', $trace->customer_text);
-        $this->assertSame(AiEmployee::where('name', 'Malika')->value('id'), $trace->ai_employee_id);
+        $this->assertSame(AiEmployee::where('name', 'Rustam')->value('id'), $trace->ai_employee_id);
         $this->assertSame(['customer', 'laravel', 'laravel', 'claude', 'claude', 'laravel', 'laravel'], array_column($trace->steps, 'where'));
-        $this->assertStringStartsWith('You are Malika', $trace->steps[3]['data']['system_prompt']);
+        $this->assertStringStartsWith('You are Rustam', $trace->steps[3]['data']['system_prompt']);
         $this->assertStringContainsString('waits for the consultant', $trace->steps[6]['title']);
 
-        $this->actingAs($admin)->get(route('admin.ai-team.traces'))->assertOk()->assertSee('Chek printer')->assertSee('Malika · v1');
+        $this->actingAs($admin)->get(route('admin.ai-team.traces'))->assertOk()->assertSee('Chek printer')->assertSee('Rustam · v1');
         $this->actingAs($admin)->get(route('admin.ai-team.trace', $trace))->assertOk()
             ->assertSee('Customer')->assertSee('Laravel backend')->assertSee('Claude API')->assertSee('Telegram')->assertSee('Open the conversation');
 

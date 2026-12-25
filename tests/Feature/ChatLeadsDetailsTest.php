@@ -137,7 +137,7 @@ class ChatLeadsDetailsTest extends TestCase
             'transcript' => [['role' => 'user', 'content' => 'c1'], ['role' => 'assistant', 'content' => 'c2'], ['role' => 'admin', 'content' => 'c3'], ['content' => 'c4']]]);
 
         $this->actingAs($this->admin())->get(route('admin.chat-leads.index'))->assertOk()
-            ->assertSeeInOrder(['>Transcript<', 'Visitor:', 'c1', 'Belgi:', 'c2', 'BDB team:', 'c3', 'Visitor:', 'c4'], false)
+            ->assertSeeInOrder(['>Transcript<', 'Visitor:', 'c1', 'Rustam:', 'c2', 'BDB team:', 'c3', 'Visitor:', 'c4'], false)
             ->assertDontSee('>Details<', false);
     }
 

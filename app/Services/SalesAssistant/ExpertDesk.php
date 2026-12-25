@@ -91,7 +91,7 @@ class ExpertDesk
             'question' => $mask(mb_substr($question, 0, 1000)), 'customer_text' => $mask(mb_substr($customerText, 0, 1000)) ?: null,
             'ai_draft' => $mask(mb_substr(trim($draft), 0, self::IDEA_MAX)) ?: null,
             'topic' => $topic ?: null, 'knowledge_kind' => isset(SalesKnowledge::KINDS[$kind]) ? $kind : null, 'department' => $department,
-            'language' => in_array($language, ['uz', 'ru', 'en'], true) ? $language : 'ru', 'status' => $parent ? 'grouped' : 'queued',
+            'language' => in_array($language, ['uz', 'ru', 'en'], true) ? $language : SalesAssistantSetting::DEFAULT_LANGUAGE, 'status' => $parent ? 'grouped' : 'queued',
             'history' => [['at' => now()->toIso8601String(), 'event' => $parent ? "grouped with #{$parent->id}" : 'asked by the AI']],
         ]);
         // The parent may have been answered (or closed) while this row was made: follow it instead of waiting forever.

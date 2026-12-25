@@ -9,6 +9,7 @@ use App\Models\SalesAssistantSetting;
 use App\Models\TelegramBusinessConnection;
 use App\Models\TelegramChat;
 use App\Models\TelegramUser;
+use App\Services\Ai\SpeechSynthesizer;
 use App\Services\Companies\CompanyLookup;
 use App\Services\SalesAssistant\SalesAssistant;
 use App\Services\SalesAssistant\VoiceReader;
@@ -137,7 +138,7 @@ class TelegramRecorder
     private function askRegistration(TelegramUser $user, ChatConversation $conversation, TelegramBusinessConnection $connection, array $message): void
     {
         $code = $message['from']['language_code'] ?? null;
-        $locale = $user->locale ?? (in_array($code, ['uz', 'ru', 'en'], true) ? $code : 'ru');
+        $locale = $user->locale ?? (in_array($code, ['uz', 'ru', 'en'], true) ? $code : SalesAssistantSetting::DEFAULT_LANGUAGE);
         $text = trim((string) ($message['text'] ?? ''));
 
         // A name/phone step the bot chat started is answered there: here the questions start over.
@@ -187,20 +188,21 @@ class TelegramRecorder
     }
 
     /** Send a message in a Premium-account chat on behalf of the account, and record it as the bot's. */
-    public function sendAsAccount(ChatConversation $conversation, TelegramBusinessConnection $connection, string $text, string $role = 'bot', array $extra = []): bool
+    public function sendAsAccount(ChatConversation $conversation, TelegramBusinessConnection $connection, string $text, string $role = 'bot', array $extra = [], ?string $audio = null): bool
     {
-        $sent = $this->api->call('sendMessage', [
+        // $audio: the text read aloud, sent as a voice message instead of the text.
+        $sent = $audio === null ? $this->api->call('sendMessage', [
             'business_connection_id' => $connection->connection_id,
             'chat_id' => $conversation->external_id,
             'text' => $text,
-        ]);
+        ]) : $this->api->sendVoice($conversation->external_id, $audio, ['business_connection_id' => $connection->connection_id] + SpeechSynthesizer::caption($text));
         if ($sent === null) {
             return false;
         }
 
         // Re-read: a customer message may have been stored while the request ran.
         $conversation->refresh();
-        $conversation->messages = [...($conversation->messages ?? []), $extra + [
+        $conversation->messages = [...($conversation->messages ?? []), $extra + SpeechSynthesizer::sentAs($sent, $audio) + [
             'role' => $role, 'sender' => 'BDB bot', 'content' => $text,
             'message_id' => is_numeric($sent['message_id'] ?? null) ? (int) $sent['message_id'] : null, 'at' => now()->toIso8601String(),
             'via' => 'assistant', 'connection' => $connection->connection_id,
@@ -235,8 +237,8 @@ class TelegramRecorder
                     $messages[$i]['deleted'] = true;
                     $changed = true;
                 }
-                if (in_array($m['voice']['message_id'] ?? null, $ids, true) && ($m['connection'] ?? null) === (string) $connectionId) {
-                    $messages[$i]['voice']['deleted'] = true; // only the voice of an answer (SalesAssistant::speak)
+                if (in_array($m['location']['message_id'] ?? null, $ids, true) && ($m['connection'] ?? null) === (string) $connectionId) {
+                    $messages[$i]['location']['deleted'] = true; // only the map pin of an answer (SalesAssistant::attach)
                     $changed = true;
                 }
             }
@@ -296,8 +298,8 @@ class TelegramRecorder
         // Telegram echoes the bot's own business messages; they are already recorded when sent.
         if (! $edited && $entry['message_id'] !== null && $role === 'bot'
             && collect($messages)->contains(fn ($m) => is_array($m) && ($same($m)
-                // the voice of an answer is kept on the answer's text (SalesAssistant::speak)
-                || (isset($m['voice']['message_id']) && $same(['message_id' => $m['voice']['message_id']] + $m))))) {
+                // the map pin of an answer is kept on the answer's entry (SalesAssistant::attach)
+                || (isset($m['location']['message_id']) && $same(['message_id' => $m['location']['message_id']] + $m))))) {
             return;
         }
 

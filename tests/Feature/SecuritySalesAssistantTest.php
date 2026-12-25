@@ -144,7 +144,7 @@ class SecuritySalesAssistantTest extends TestCase
         $this->assertSame(0, ChatLead::count());
         $this->assertSame([], array_values(array_filter($this->sent(), fn ($m) => in_array((string) $m['chat_id'], ['7001', self::GROUP], true))));
         $state = ChatConversation::where('channel', 'telegram')->sole()->sales_state;
-        $this->assertSame('ru', $state['language']);
+        $this->assertSame('uz', $state['language'], 'not known: Uzbek');
         $this->assertLessThanOrEqual(20, mb_strlen($state['stage']), 'stage is only truncated, not checked against the enum');
     }
 

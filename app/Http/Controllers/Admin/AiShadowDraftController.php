@@ -34,7 +34,7 @@ class AiShadowDraftController extends Controller
             return back()->withInput()->withErrors(['draft' => 'Telegram did not deliver the message (the customer may have blocked the bot, or the Premium account may not allow replies).']);
         }
 
-        return back()->with('success', 'Sent to the customer.');
+        return back()->with('success', 'Sent to the customer.'.(empty($draft->context['location_failed']) ? '' : ' Telegram did not deliver the map pin of our office: send the location yourself.'));
     }
 
     public function discard(Request $request, AiShadowDraft $draft)

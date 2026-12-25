@@ -5,7 +5,7 @@
 
 <x-hero-frame path="bdb://mobile/stock-count"
     :rows="[['LOCATION', 'A-03-02'], ['COUNTED', '248 / 250'], ['DEVICE', 'Android · 2D'], ['SYNC', 'Wi-Fi · 4G'], ['STOCK', 'MATCHED', true]]"
-    :chips="[['qr-code', '2D · Imager'], ['sparkles', 'AI · Belgi', true], ['archive-box', 'WMS · Sync']]">
+    :chips="[['qr-code', '2D · Imager'], ['sparkles', 'AI · Rustam', true], ['archive-box', 'WMS · Sync']]">
     <div class="relative mx-auto aspect-square w-full max-w-[240px]">
         {{-- Scan beam leaving the top of the device --}}
         <div class="absolute left-1/2 top-0 h-[14%] w-24 -translate-x-1/2 bg-gradient-to-t from-brand-600/40 to-transparent [clip-path:polygon(42%_100%,58%_100%,100%_0,0_0)] animate-blink"></div>
