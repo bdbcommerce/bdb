@@ -351,6 +351,6 @@ class SecurityCompaniesTest extends TestCase
         $this->fileBody = '%PDF-1.4 requisites';
         $this->say(2, ['document' => ['file_id' => 'DOC2', 'file_unique_id' => 'u2', 'file_name' => 'rekv2.pdf', 'mime_type' => 'application/pdf', 'file_size' => 100]]);
         $types = collect($this->calls)->pluck('images')->flatten(1)->pluck('type')->all();
-        $this->assertSame(['application/pdf'], $types);
+        $this->assertSame(['application/pdf', 'application/pdf'], $types, 'read by PictureReader, then attached to the answer turn');
     }
 }

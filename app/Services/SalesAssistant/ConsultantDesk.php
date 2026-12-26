@@ -63,6 +63,11 @@ class ConsultantDesk
         'produces' => ['produces', 300], 'buys' => ['buys', 300], 'offer' => ['offer_ideas', 300],
     ];
 
+    /** Pictures of one customer posted above a card (a Telegram album has up to 10), and described on the card itself. */
+    private const PICTURES = 10;
+
+    private const PICTURES_ON_CARD = 4;
+
     public function __construct(private TelegramApi $api, private VoiceTranscriber $transcriber, private AiErrorAlerts $alerts, private TelegramNotifier $notifier) {}
 
     /** The consultant's Telegram ID, or null when it is not set (or not a personal ID). */
@@ -78,11 +83,17 @@ class ConsultantDesk
         return is_scalar($telegramId) && self::consultantId() !== null && (string) $telegramId === self::consultantId();
     }
 
-    private static function t(string $key, array $replace = []): string
+    /** The language the consultant reads. */
+    public static function locale(): string
     {
         $locale = TelegramUser::where('telegram_id', self::consultantId())->value('locale');
 
-        return __('consultant.'.$key, $replace, in_array($locale, ['uz', 'ru', 'en'], true) ? $locale : 'ru');
+        return in_array($locale, ['uz', 'ru', 'en'], true) ? $locale : 'ru';
+    }
+
+    private static function t(string $key, array $replace = []): string
+    {
+        return __('consultant.'.$key, $replace, self::locale());
     }
 
     // --- Cards ---------------------------------------------------------------------------------------------------
@@ -95,7 +106,7 @@ class ConsultantDesk
             return false;
         }
         // The webhook and the tick may both try: one of them sends.
-        $lock = Cache::lock('consultant-card:'.$draft->id, 60);
+        $lock = Cache::lock('consultant-card:'.$draft->id, 180);
         if (! $lock->get()) {
             return false;
         }
@@ -113,6 +124,7 @@ class ConsultantDesk
 
     private function sendCard(AiShadowDraft $draft, string $id): bool
     {
+        $this->showPictures($draft);
         [$text, $apart] = $this->card($draft);
         $draft->card_message_id = null; // a card of an earlier consultant is not ours to reply to
         $silent = ! SalesAssistantSetting::current()->isWorkingTime();
@@ -138,12 +150,68 @@ class ConsultantDesk
         return true;
     }
 
+    /** shown | refused (not a picture) | failed (Telegram or the download: tried again with the next card) | null = never tried. */
+    private static function pictureKey(ChatConversation $conversation, string $fileId): string
+    {
+        return 'consultant-picture:'.self::consultantId().':'.$conversation->external_id.':'.md5($fileId);
+    }
+
+    /** The customer sent a picture or file that no card has brought to the consultant yet. */
+    public static function hasNewPicture(ChatConversation $conversation): bool
+    {
+        return collect(PictureReader::waiting($conversation))->contains(fn ($m) => ! Cache::has(self::pictureKey($conversation, $m['file_id'])));
+    }
+
+    /** The customer's pictures themselves, above the card, each once with what is on it. A reply to one means that customer. */
+    private function showPictures(AiShadowDraft $draft): void
+    {
+        $conversation = $draft->conversation?->latestSession();
+        if (! $conversation) {
+            return;
+        }
+        $name = mb_strimwidth((string) ($conversation->telegramUser?->displayName() ?? 'Telegram '.$conversation->external_id), 0, 80, '…');
+        $missing = false;
+        $waiting = PictureReader::waiting($conversation);
+        foreach (array_slice($waiting, -self::PICTURES, null, true) as $i => $m) {
+            $key = self::pictureKey($conversation, $m['file_id']);
+            $state = Cache::get($key);
+            if ($state === 'shown') {
+                continue;
+            }
+            // A photo is always one; a file only when its content is a picture or a PDF — never an unknown file.
+            $picture = $m['type'] === 'photo' || filled($m['picture'] ?? null) ? true : ($state === 'refused' ? false : app(PictureReader::class)->isPicture($m['file_id']));
+            if (! $picture) {
+                Cache::put($key, $picture === null ? 'failed' : 'refused', now()->addDays(14));
+                $missing = true;
+
+                continue;
+            }
+            $sent = $this->api->call($m['type'] === 'photo' ? 'sendPhoto' : 'sendDocument', ['chat_id' => self::consultantId(), $m['type'] => $m['file_id'], 'disable_notification' => true,
+                'caption' => trim('🖼 #'.$draft->id.' '.$name.(count($waiting) > 1 ? ' · '.($i + 1) : '')."\n".mb_strimwidth((string) ($m['picture'] ?? ''), 0, 800, '…'))]);
+            if ($sent === null) {
+                $missing = true;
+                if ((((array) $this->api->lastError)['status'] ?? null) === 403) {
+                    break; // the consultant cannot be reached: the card finds out too
+                }
+                Cache::put($key, 'failed', now()->addDays(14));
+
+                continue;
+            }
+            Cache::put($key, 'shown', now()->addDays(14));
+            is_scalar($sent['message_id'] ?? null) && Cache::put(self::messageKey($sent['message_id']), $draft->id, now()->addDays(14));
+        }
+        if ($missing !== ! empty($draft->context['not_shown'])) {
+            $draft->update(['context' => ['not_shown' => $missing] + (array) $draft->context]);
+        }
+    }
+
     /** The waiting "how should I handle them?" card after the customer wrote more: changed in place. */
     public function refreshCard(AiShadowDraft $draft): void
     {
         if (! $draft->card_message_id || ! self::consultantId()) {
             return; // not delivered yet: the tick sends it with the new text
         }
+        $this->showPictures($draft);
         $this->api->call('editMessageText', ['chat_id' => self::consultantId(), 'message_id' => (int) $draft->card_message_id, 'text' => $this->card($draft)[0],
             'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true], 'reply_markup' => ['inline_keyboard' => $this->buttons($draft)]]);
         $draft->update(['context' => ['to' => self::consultantId()] + (array) $draft->context]);
@@ -164,6 +232,15 @@ class ConsultantDesk
             // The end is the newest part.
             $asked = (string) ($context['asked'] ?? '');
             $asked !== '' && array_push($lines, '', '<b>'.self::t('wrote').'</b> «'.(mb_strlen($asked) > $room ? '…' : '').e(mb_substr($asked, -$room)).'»');
+            // The latest ones; each posted picture has its own words under it as well.
+            $all = array_filter((array) ($context['pictures'] ?? []), 'is_string');
+            $pictures = array_slice($all, -self::PICTURES_ON_CARD, null, true);
+            $several = $pictures && (array_key_last($all) > 1 || ($draft->conversation && count(PictureReader::waiting($draft->conversation->latestSession())) > 1));
+            foreach ($pictures as $number => $picture) {
+                array_push($lines, '', '🖼 <b>'.self::t('on_picture').($several ? ' '.$number : '').':</b> '.$e($picture, max(100, intdiv(min(1200, $room), count($pictures)))));
+            }
+            count($all) > count($pictures) && $lines[] = '<i>'.self::t('more_pictures', ['count' => count($all) - count($pictures)]).'</i>';
+            ! empty($context['not_shown']) && array_push($lines, '', '📎 '.self::t('file_not_shown'));
             filled($context['note'] ?? null) && array_push($lines, '', '🔎 '.$e($context['note'], min(600, $room)));
             ! empty($context['failed']) && array_push($lines, '', '⚠️ '.self::t($draft->draft === '' ? 'ai_failed' : 'ai_failed_old'));
             filled($context['question'] ?? null) && array_push($lines, '', '❓ <b>'.self::t('unsure').'</b> '.$e($context['question'], min(300, $room)));

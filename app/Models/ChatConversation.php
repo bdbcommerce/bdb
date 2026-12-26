@@ -418,7 +418,9 @@ class ChatConversation extends Model
             if (($messages[$i]['message_id'] ?? null) === $messageId && $this->viaOf($messages[$i]) === 'bot') {
                 // A voice message's transcript stays when only its caption is edited.
                 $keep = array_intersect_key($messages[$i], array_flip(['role', 'sender', 'sender_id', 'message_id', 'at', 'aside',
-                    ...(! empty($messages[$i]['transcribed']) && isset($content['type']) ? ['content', 'transcribed'] : [])]));
+                    ...(! empty($messages[$i]['transcribed']) && isset($content['type']) ? ['content', 'transcribed'] : []),
+                    // So does what was seen on a picture (PictureReader).
+                    ...(isset($content['file_id']) && $content['file_id'] === ($messages[$i]['file_id'] ?? null) ? ['picture'] : [])]));
                 $messages[$i] = $keep + $content + ['edited' => true];
                 $this->messages = $messages;
                 $this->timestamps = false; // an edit does not keep the session open
@@ -460,6 +462,20 @@ class ChatConversation extends Model
         }
 
         return false;
+    }
+
+    /** What was seen on the customer's pictures (PictureReader). @param array<string, string> $texts file ID => text ('' = nothing to read) */
+    public function setPictureTexts(array $texts): void
+    {
+        $this->messages = array_map(fn ($m) => is_array($m) && ($m['role'] ?? null) === 'user' && isset($m['file_id'], $texts[$m['file_id']])
+            ? ['picture' => $texts[$m['file_id']]] + $m : $m, $this->freshMessages());
+        $timestamps = $this->timestamps;
+        $this->timestamps = false; // reading a picture does not keep the session open
+        try {
+            $this->save();
+        } finally {
+            $this->timestamps = $timestamps;
+        }
     }
 
     /** Messages as stored now: another webhook may have added some while the AI was answering. */

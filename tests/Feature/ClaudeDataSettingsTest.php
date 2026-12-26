@@ -117,12 +117,16 @@ class ClaudeDataSettingsTest extends TestCase
         ClientPerson::create(['client_id' => $client->id, 'telegram_user_id' => $user->id, 'name' => 'Ali', 'position' => 'Owner', 'status' => 'active']);
 
         $this->say(1, ['photo' => [['file_id' => 'PHOTO1', 'width' => 1, 'height' => 1]]]);
+        $this->assertCount(2, $this->calls, 'the picture is read first, then the answer is prepared');
         $this->assertCount(1, $this->calls[0]['images']);
-        $this->assertStringContainsString('@ali_shop', $this->calls[0]['data']);
-        $this->assertStringContainsString('Client portrait: Ali', $this->calls[0]['data']);
+        $this->assertStringNotContainsString('ali_shop', $this->calls[0]['system'].$this->calls[0]['data']);
+        $this->assertCount(1, $this->calls[1]['images']);
+        $this->assertStringContainsString('@ali_shop', $this->calls[1]['data']);
+        $this->assertStringContainsString('Client portrait: Ali', $this->calls[1]['data']);
 
         $this->off('username', 'photos', 'portrait');
         $this->say(2, ['photo' => [['file_id' => 'PHOTO2', 'width' => 1, 'height' => 1]]]);
+        $this->assertCount(3, $this->calls, 'the picture is not read');
         $last = end($this->calls);
         $this->assertSame([], $last['images']);
         $this->assertStringNotContainsString('@ali_shop', $last['data']);

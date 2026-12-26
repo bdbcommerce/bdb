@@ -113,6 +113,9 @@
                 @isset($m['caption'])
                     <p class="mt-1 whitespace-pre-line break-words">{{ $m['caption'] }}</p>
                 @endisset
+                @if(filled($m['picture'] ?? null))
+                    <p class="mt-1 whitespace-pre-line break-words"><span class="text-xs font-medium text-slate-500">Read by the AI:</span> {{ $m['picture'] }}</p>
+                @endif
                 @if(! empty($m['transcribed']))
                     <p class="mt-1 whitespace-pre-line break-words"><span class="text-xs font-medium text-slate-500">Transcript:</span> {{ $m['content'] }}</p>
                     @if(! empty($m['aside']))<p class="text-[11px] text-slate-500">Not answered yet</p>@endif

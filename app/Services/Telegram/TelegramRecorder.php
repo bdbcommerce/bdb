@@ -309,7 +309,8 @@ class TelegramRecorder
                     // A bot-step answer stays a bot step when it is edited.
                     // A voice whose caption was edited keeps the text read from it (VoiceReader).
                     $messages[$i] = ['at' => $m['at'] ?? $entry['at']] + $entry + ['edited' => true] + array_intersect_key($m, ['aside' => true])
-                        + (! empty($m['transcribed']) && isset($entry['type']) && ($entry['file_id'] ?? null) === ($m['file_id'] ?? null) ? array_intersect_key($m, ['content' => true, 'transcribed' => true]) : []);
+                        + (! empty($m['transcribed']) && isset($entry['type']) && ($entry['file_id'] ?? null) === ($m['file_id'] ?? null) ? array_intersect_key($m, ['content' => true, 'transcribed' => true]) : [])
+                        + (isset($entry['file_id']) && $entry['file_id'] === ($m['file_id'] ?? null) ? array_intersect_key($m, ['picture' => true]) : []);
                     $conversation->messages = $messages;
                     $this->saveWithoutTouching($conversation); // an edit does not keep the session open
 

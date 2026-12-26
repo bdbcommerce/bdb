@@ -311,7 +311,7 @@ TXT;
      */
     public function respond(ChatConversation $conversation, ?TelegramUser $user = null): bool
     {
-        $lock = Cache::lock('sales-assistant:'.$conversation->id, 150);
+        $lock = Cache::lock('sales-assistant:'.$conversation->id, 300);
         if (! $lock->get()) {
             return false; // the turn running now picks the new message up
         }
@@ -323,6 +323,15 @@ TXT;
                 $user ??= TelegramUser::where('telegram_id', $conversation->external_id)->first();
                 if (! $this->allowed($conversation, $settings, $user)) {
                     break;
+                }
+                // First the pictures: the card tells the consultant what is on them, also for a new customer.
+                // Again while more come (an album arrives one by one).
+                for ($i = 0; $i < 4 && rescue(fn () => app(PictureReader::class)->read($conversation, $settings), false); $i++) {
+                    $conversation->refresh();
+                }
+                $conversation->refresh();
+                if (! $this->allowed($conversation, $settings, $user)) {
+                    break; // answered by a person meanwhile
                 }
                 $count = count($conversation->messages ?? []);
                 if ($this->needsInstruction($conversation, $user)) {
@@ -398,7 +407,16 @@ TXT;
     /** Everything the customer wrote since a person or the AI last answered them (the latest 1500 characters). */
     public static function unanswered(ChatConversation $conversation): string
     {
-        $texts = [];
+        $texts = array_map(fn ($m) => isset($m['content']) && is_scalar($m['content']) ? (string) $m['content']
+            : '['.($m['type'] ?? 'file').']'.(is_string($m['caption'] ?? null) ? ' '.$m['caption'] : ''), self::unansweredMessages($conversation));
+
+        return mb_substr(implode("\n", $texts), -1500);
+    }
+
+    /** The customer's messages since a person or the AI last answered them, oldest first. @return list<array> */
+    public static function unansweredMessages(ChatConversation $conversation): array
+    {
+        $messages = [];
         foreach (array_reverse(array_slice($conversation->messages ?? [], (int) $conversation->handled_count)) as $m) {
             if (! is_array($m) || ! empty($m['deleted']) || ! empty($m['late_edit'])) {
                 continue;
@@ -408,11 +426,11 @@ TXT;
                 break;
             }
             if ($role === 'user') {
-                $texts[] = isset($m['content']) && is_scalar($m['content']) ? (string) $m['content'] : '['.($m['type'] ?? 'file').']'.(is_string($m['caption'] ?? null) ? ' '.$m['caption'] : '');
+                $messages[] = $m;
             }
         }
 
-        return mb_substr(implode("\n", array_reverse($texts)), -1500);
+        return array_reverse($messages);
     }
 
     /**
@@ -425,6 +443,7 @@ TXT;
         $was = (array) $old?->context;
         $decided = in_array($this->turnKind, ['instruction', 'correction'], true); // the consultant has just dealt with it
         $context['asked'] = self::unanswered($conversation);
+        $context['pictures'] = PictureReader::seen($conversation);
         $context['since'] = $decided ? now()->toIso8601String() : ($was['since'] ?? now()->toIso8601String());
         $answered = $this->turnKind === 'expert-answer' && ! empty($was['expert_asked']);
         if (! $answered && (blank($context['question'] ?? null) || $context['question'] === ($was['question'] ?? null))) {
@@ -435,7 +454,9 @@ TXT;
         // The reminder as it is now: it may have been cancelled or moved since.
         $reminder = ClientReminder::where('status', 'planned')->find($context['reminder']['id'] ?? $was['reminder']['id'] ?? 0);
         $context['reminder'] = $reminder ? ['id' => $reminder->id, 'at' => $reminder->due_at->toIso8601String()] : null;
-        if (! empty($context['failed']) && $old && $old->draft !== '') { // the earlier answer is better than none
+        $keep = ! empty($context['failed']) || ! empty($context['keep_answer']);
+        unset($context['keep_answer']);
+        if ($keep && $old && $old->draft !== '') { // the earlier answer is better than none
             [$text, $kind] = [$old->draft, $old->kind];
             $context += array_intersect_key($was, array_flip(['language', 'phone_button', 'location', 'note', 'supplied']));
         }
@@ -730,13 +751,16 @@ TXT;
                 // Read by speech recognition (VoiceReader): names, numbers and models may be misheard.
                 $text = '[voice message, transcribed automatically — words may be misheard; the manager also got the recording] '.$text;
             }
+            if ($sendPhotos && filled($m['picture'] ?? null)) { // what PictureReader saw on it: the picture itself is attached only once
+                $text .= ' [on it, read automatically: '.mb_strimwidth((string) $m['picture'], 0, 1000, '…').']';
+            }
             if (filled($m['caption'] ?? null)) {
                 $text .= ' '.mb_strimwidth((string) $m['caption'], 0, 500, '…');
             }
             $at = isset($m['at']) ? Carbon::parse($m['at'])->setTimezone($tz)->format('d.m H:i') : '';
             $lines[] = json_encode(['at' => $at, 'from' => $who, 'text' => $mask($text), 'chat' => $conversation->viaOf($m) === 'assistant' ? 'premium account' : 'bot'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
             if (($m['role'] ?? null) === 'user') {
-                $query = mb_substr($query.' '.($m['content'] ?? $m['caption'] ?? ''), -1500);
+                $query = mb_substr($query.' '.($m['content'] ?? $m['caption'] ?? '').' '.($sendPhotos ? $m['picture'] ?? '' : ''), -1500);
                 if (in_array($m['type'] ?? null, ['photo', 'document'], true) && is_string($m['file_id'] ?? null) && ! in_array($m['file_id'], (array) ($state['seen_photos'] ?? []), true)) {
                     $photos[] = $m['file_id'];
                 }
@@ -746,12 +770,11 @@ TXT;
         }
 
         $images = [];
-        $photos = $sendPhotos ? array_slice($photos, -2) : [];
+        $photos = $sendPhotos ? array_slice($photos, -PictureReader::MAX) : [];
         foreach ($photos as $fileId) {
             // A picture, or a PDF (e.g. a requisites card with the INN); any other document is never sent.
-            $file = $this->api->downloadFile($fileId, 5 * 1024 * 1024, ['pdf']);
-            $type = $file ? (str_starts_with($file['body'], '%PDF-') ? 'application/pdf' : TelegramApi::sniff($file['body'])) : null;
-            if ($type && in_array($type, ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'], true)) {
+            $file = $this->api->downloadFile($fileId, PictureReader::MAX_BYTES, ['pdf']);
+            if ($type = $file ? PictureReader::type($file['body']) : null) {
                 $images[] = ['type' => $type, 'data' => base64_encode($file['body'])];
             }
         }
@@ -1302,13 +1325,15 @@ TXT;
         if ($text === '' && $this->turnKind === 'correction') {
             return false; // no new wording: the old draft stays
         }
-        if ($text === '' && $unknown === '' && ! $lost && ! $facts && ! $planned) {
+        // A picture or file the consultant has not seen yet always makes a card; an answer that waits is kept on it.
+        $newPicture = $text === '' && ! $lost && ConsultantDesk::hasNewPicture($conversation);
+        if ($text === '' && $unknown === '' && ! $lost && ! $facts && ! $planned && ! $newPicture) {
             $this->trace?->step('laravel', 'No card: the AI sees nothing to answer');
             $this->trace && $this->trace->status = 'silent';
 
             return false;
         }
-        $draft = $this->draft($conversation, $employee, $lost ? '' : $text, $lost || $text === '' ? 'instruction' : $this->draftKind, $context);
+        $draft = $this->draft($conversation, $employee, $lost ? '' : $text, $lost || $text === '' ? 'instruction' : $this->draftKind, $context + ['keep_answer' => $newPicture]);
         $this->trace?->step('laravel', 'The reply waits for the consultant (nothing sent)', ['draft' => $text, 'kind' => $draft->kind, 'facts' => $facts]);
         $this->trace && $this->trace->status = 'shadow';
 

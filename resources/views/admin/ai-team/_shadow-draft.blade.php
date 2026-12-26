@@ -6,6 +6,7 @@
         · {{ $draft->created_at->timezone(config('app.timezone'))->format('d.m H:i') }} — not sent yet
     </p>
     @if (filled($draft->context['asked'] ?? null))<p class="text-xs text-slate-600"><b>Customer wrote:</b> {{ \Illuminate\Support\Str::limit($draft->context['asked'], 300) }}</p>@endif
+    @foreach (array_filter((array) ($draft->context['pictures'] ?? []), 'is_string') as $picture)<p class="text-xs text-slate-600"><b>On the picture (read by the AI):</b> {{ $picture }}</p>@endforeach
     @if (filled($draft->context['note'] ?? null))<p class="text-xs text-slate-600"><b>AI's note:</b> {{ $draft->context['note'] }}</p>@endif
     @if (filled($draft->context['question'] ?? null))<p class="text-xs text-slate-600"><b>The AI is not sure about:</b> {{ $draft->context['question'] }}</p>@endif
     @if ($draft->kind === 'instruction' && $draft->draft === '')<p class="text-xs text-slate-600">{{ ! empty($draft->context['failed']) ? 'The AI could not prepare an answer.' : 'The AI needs an instruction.' }} The consultant is asked in Telegram how to handle this customer; you can also answer here.</p>@endif
