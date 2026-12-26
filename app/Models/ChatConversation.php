@@ -128,8 +128,9 @@ class ChatConversation extends Model
         // Deleted messages, late edits (of a message from an older session), the bot's registration
         // questions and the customer's answers to them (bot steps) don't change who is waiting.
         $relevant = collect($this->messages ?? [])->reject(fn ($m) => ! empty($m['deleted']) || ! empty($m['late_edit'])
-            || ($m['role'] ?? null) === 'bot' || ! empty($m['aside']))->values();
+            || ($m['role'] ?? null) === 'bot' || ! empty($m['aside']));
         $last = $relevant->last();
+        $settled = (int) (($this->sales_state ?? [])['settled'] ?? 0); // needed no answer (settle)
 
         // A customer message is answered by any later message of a person (a manager read the whole
         // conversation), or by a later AI reply in the same chat (bot chat / that Premium account) —
@@ -138,10 +139,10 @@ class ChatConversation extends Model
         $unanswered = null;
         $answeredChats = [];
         $personLater = false;
-        foreach ($relevant->reverse() as $m) {
+        foreach ($relevant->reverse() as $i => $m) {
             $role = $m['role'] ?? null;
             if ($role === 'user') {
-                if (! $personLater && ! isset($answeredChats[$chat($m)])) {
+                if ($i >= $settled && ! $personLater && ! isset($answeredChats[$chat($m)])) {
                     $unanswered = $m; // keeps the earliest one
                 }
             } elseif (in_array($role, ['owner', 'admin'], true)) {
@@ -152,7 +153,7 @@ class ChatConversation extends Model
         }
         $awaiting = in_array($this->channel, self::REPLY_CHANNELS, true)
             && $unanswered !== null
-            && $this->countedMessages() > (int) $this->handled_count;
+            && $this->countedMessages() > max((int) $this->handled_count, $settled);
 
         // Waiting since the first of the customer's unanswered messages; otherwise the last message.
         $since = $awaiting ? $unanswered : $last;
@@ -210,6 +211,31 @@ class ChatConversation extends Model
         $this->timestamps = false;
         $this->save();
         $this->timestamps = true;
+    }
+
+    /**
+     * The customer's words $wrote (SalesAssistant::unanswered) need no answer (a greeting we returned, a goodbye): off
+     * "Waiting for reply", unless they wrote more or edited them meanwhile. Unlike markHandled() nobody took the chat over: waiting drafts, open
+     * questions and the unfinished request go on.
+     */
+    public function settle(string $wrote): void
+    {
+        $this->refresh();
+        // Other words by now: new again, the next tick looks at them.
+        $this->sales_state = (SalesAssistant::unanswered($this) === $wrote ? ['settled' => $this->countedMessages()] : ['handled' => 0]) + (array) ($this->sales_state ?? []);
+        $this->forceFill($this->replyState());
+        $this->timestamps = false;
+        $this->save();
+        $this->timestamps = true;
+    }
+
+    /** A settled message was edited into something else ("Salom" → "Salom, skaner bormi?"): it is new again. $was: before the edit. */
+    public function reopenEdited(int $index, array $was): void
+    {
+        $state = (array) ($this->sales_state ?? []);
+        if (($was['role'] ?? null) === 'user' && (int) ($state['settled'] ?? 0) >= $this->countedMessages() && ($was['content'] ?? null) !== ($this->messages[$index]['content'] ?? null)) {
+            $this->sales_state = ['settled' => 0, 'handled' => min($index, (int) ($state['handled'] ?? $index))] + $state;
+        }
     }
 
     /** Channels where the assistant answers (and client requests come from); the others are only recorded. */
@@ -421,8 +447,10 @@ class ChatConversation extends Model
                     ...(! empty($messages[$i]['transcribed']) && isset($content['type']) ? ['content', 'transcribed'] : []),
                     // So does what was seen on a picture (PictureReader).
                     ...(isset($content['file_id']) && $content['file_id'] === ($messages[$i]['file_id'] ?? null) ? ['picture'] : [])]));
+                $was = $messages[$i];
                 $messages[$i] = $keep + $content + ['edited' => true];
                 $this->messages = $messages;
+                $this->reopenEdited($i, $was);
                 $this->timestamps = false; // an edit does not keep the session open
                 $this->save();
                 $this->timestamps = true;

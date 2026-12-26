@@ -335,6 +335,19 @@ class ConsultantDesk
             'url' => e(SeoFiles::publicUrl(route('admin.telegram-users.show', $user)))])) !== null;
     }
 
+    /** Only to know, nothing to decide: the customer greeted, or ended the conversation. False = not delivered. */
+    public function inform(ChatConversation $conversation, string $key, string $wrote, string $answer = ''): bool
+    {
+        if (self::consultantId() === null || Cache::has(self::UNREACHABLE)) {
+            return false;
+        }
+        $user = $conversation->telegramUser;
+
+        return $this->say('👤 '.e(mb_strimwidth((string) ($user?->displayName() ?? 'Telegram '.$conversation->external_id), 0, 80, '…')).' · '.self::t($conversation->via() === 'assistant' ? 'chat_premium' : 'chat_bot')
+            ."\n<b>".self::t('wrote').'</b> «'.e(mb_substr($wrote, -500))."»\n\n".self::t($key, ['text' => e($answer)])
+            ."\n<a href=\"".e(SeoFiles::publicUrl(route('admin.chat-conversations.show', $conversation))).'">'.self::t('open_chat').'</a>', silent: true) !== null;
+    }
+
     /** An edited message changes nothing: say so. */
     public function edited(): void
     {

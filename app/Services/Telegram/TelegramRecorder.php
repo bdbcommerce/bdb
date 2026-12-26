@@ -312,6 +312,7 @@ class TelegramRecorder
                         + (! empty($m['transcribed']) && isset($entry['type']) && ($entry['file_id'] ?? null) === ($m['file_id'] ?? null) ? array_intersect_key($m, ['content' => true, 'transcribed' => true]) : [])
                         + (isset($entry['file_id']) && $entry['file_id'] === ($m['file_id'] ?? null) ? array_intersect_key($m, ['picture' => true]) : []);
                     $conversation->messages = $messages;
+                    $conversation->reopenEdited($i, $m);
                     $this->saveWithoutTouching($conversation); // an edit does not keep the session open
 
                     return;

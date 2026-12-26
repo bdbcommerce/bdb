@@ -74,7 +74,7 @@ class MorningSummary
                         if (($m['role'] ?? null) === 'user') {
                             $wrote++;
                             $first = $first !== '' ? $first : (is_string($m['content'] ?? null) ? trim($m['content']) : '');
-                        } elseif (($m['role'] ?? null) === 'assistant' && empty($m['off_hours'])) {
+                        } elseif (($m['role'] ?? null) === 'assistant' && ! ChatConversation::isCourtesy($m)) {
                             $ai = true;
                         }
                     }
