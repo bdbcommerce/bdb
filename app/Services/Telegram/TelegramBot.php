@@ -98,6 +98,12 @@ class TelegramBot
 
             return;
         }
+        // The approval group (TELEGRAM_GROUP_ID): a reply to a card about a customer is an instruction, not a group chat message.
+        foreach (['message' => false, 'edited_message' => true] as $key => $edited) {
+            if (is_array($part = $update[$key] ?? null) && app(ConsultantDesk::class)->groupMessage($part, $edited)) {
+                return;
+            }
+        }
         // The invoice source chat belongs to the invoice parser (Admin → Invoice parser): photos are read
         // by Claude, everything else there (text, edits) is ignored and never recorded or answered.
         foreach (['message', 'edited_message'] as $key) {

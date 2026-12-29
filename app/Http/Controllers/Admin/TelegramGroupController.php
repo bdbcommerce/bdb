@@ -11,6 +11,7 @@ use App\Models\InvoiceParserSetting;
 use App\Models\TelegramChat;
 use App\Models\TelegramUser;
 use App\Services\Companies\CompanyLookup;
+use App\Services\SalesAssistant\ConsultantDesk;
 use App\Services\Telegram\TelegramApi;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -121,6 +122,7 @@ class TelegramGroupController extends Controller
             $telegramGroup->isGone() => 'The bot is not in this group any more — add it back first.',
             $telegramGroup->type === 'channel' => 'This is a channel: the bot does not read channel posts. Use a group.',
             $data['role'] === 'invoice_chat' && array_intersect($roles, ['sales', 'alerts']) !== [] => 'This is the sales / alerts chat: alerts would reach the accountants. Use another group.',
+            $data['role'] === 'invoice_chat' && in_array('approval', $roles, true) => 'This is the approval group: the accountants would see customer chats and could answer them. Use another group.',
             $data['role'] === 'invoice_chat' && in_array('invoice_source', $roles, true) => 'This group is the invoice source: the invoice chat must be another group.',
             $data['role'] === 'invoice_source' && in_array('invoice_chat', $roles, true) => 'This group is the invoice chat: the source must be another group.',
             in_array('json', $roles, true) => 'This group is the JSON recipient: errors would reach it. Change the JSON recipient first.',
@@ -155,12 +157,12 @@ class TelegramGroupController extends Controller
             'other_ids' => ['exclude_unless:senders,chosen', 'nullable', 'string', 'max:500', 'regex:/^[\s,;]*(-?\d{1,20}([\s,;]+-?\d{1,20})*)?[\s,;]*$/'],
             // The invoice chat (accountants) gets invoices only: never this group, the JSON/error recipient or the alerts chat.
             'target_chat_id' => ['nullable', 'string', 'regex:/^-?[1-9]\d{0,19}$/', // one spelling per chat: no leading zeros
-                Rule::notIn(array_values(array_filter([$telegramGroup->chat_id, config('services.telegram.alert_chat_id'), config('services.telegram.chat_id'), trim((string) $settings->json_chat_id)], 'filled')))],
+                Rule::notIn(array_values(array_filter([$telegramGroup->chat_id, config('services.telegram.alert_chat_id'), config('services.telegram.chat_id'), ConsultantDesk::groupId(), trim((string) $settings->json_chat_id)], 'filled')))],
         ], [
             'from_ids.*.regex' => 'A sender ID is a number.',
             'other_ids.regex' => 'IDs are numbers separated by commas, e.g. 123456789, 987654321.',
             'target_chat_id.regex' => 'A chat ID is a number, e.g. -1001234567890 for a group.',
-            'target_chat_id.not_in' => 'Read invoices cannot go to this group itself, to the sales / alerts chat or to the JSON recipient. Choose another group.',
+            'target_chat_id.not_in' => 'Read invoices cannot go to this group itself, to the sales / alerts chat, the approval group or the JSON recipient. Choose another group.',
         ]);
 
         $ids = [];
@@ -195,7 +197,7 @@ class TelegramGroupController extends Controller
     private function invoiceTargets(TelegramChat $group, InvoiceParserSetting $settings)
     {
         $refused = TelegramChat::where(fn ($q) => $q->whereIn('bot_status', ['left', 'kicked'])->orWhereNotIn('type', ['group', 'supergroup']))->pluck('chat_id')
-            ->merge([$group->chat_id, config('services.telegram.alert_chat_id'), config('services.telegram.chat_id'), trim((string) $settings->json_chat_id)])
+            ->merge([$group->chat_id, config('services.telegram.alert_chat_id'), config('services.telegram.chat_id'), ConsultantDesk::groupId(), trim((string) $settings->json_chat_id)])
             ->filter()->map(fn ($id) => (string) $id)->all();
 
         return TelegramChat::options('groups')->except($refused);

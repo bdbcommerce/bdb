@@ -14,12 +14,22 @@
         <p><b class="text-slate-900">What it does.</b> For every customer message the AI reads the earlier conversations, finds related questions and prepares an answer. The <b>consultant</b> gets it in the bot chat and sends it, corrects it (text or voice) or answers personally. <b>Nothing the AI writes reaches a customer without this approval.</b> For a new customer the AI first asks the consultant how to handle them.</p>
         <p>Step by step it collects a picture of the customer's business — company, INN, location, VAT, what they produce, what they buy and what we can offer. The consultant confirms the facts before they are saved in <a href="{{ route('admin.clients.index') }}" class="underline">Companies</a>. When a customer wants to be contacted later, a <a href="{{ route('admin.client-reminders.index') }}" class="underline">reminder</a> is planned.</p>
         @php $consultantId = \App\Services\SalesAssistant\ConsultantDesk::consultantId(); $consultant = $consultantId ? \App\Models\TelegramUser::where('telegram_id', $consultantId)->first() : null; @endphp
-        @if (! $consultantId)
-            <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2"><b>No consultant is set:</b> the AI prepares and sends nothing. Put the person's Telegram ID in <code>TELEGRAM_CONSULTANT_ID</code> in .env.</p>
-        @elseif (! $consultant?->bot_chat_at)
+        @php $groupId = \App\Services\SalesAssistant\ConsultantDesk::groupId(); $group = $groupId ? \App\Models\TelegramChat::where('chat_id', $groupId)->first() : null; @endphp
+        @if ($groupId)
+            <p>Approval group: <b class="text-slate-900">{{ $group?->title ?: $groupId }}</b> ({{ $groupId }}, set in .env). The cards go there; any member of the group may send or correct an answer, by the buttons or by replying to the card. Keep the group private (no public link) and only your own people in it.</p>
+            @if (! $group || $group->isGone())
+                <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2">The bot {{ $group ? 'is no longer in' : 'has not seen' }} this group{{ $group ? '' : ' yet' }}: add it there and write a message, or the cards cannot be delivered.</p>
+            @endif
+        @elseif (filled(config('services.telegram.group_id')))
+            <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2"><b>TELEGRAM_GROUP_ID</b> in .env is not a group ID (it must start with a minus), so it is ignored.</p>
+        @endif
+        @if ($groupId && ! $consultantId)
+        @elseif (! $consultantId)
+            <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2"><b>No consultant is set:</b> the AI prepares and sends nothing. Put the person's Telegram ID in <code>TELEGRAM_CONSULTANT_ID</code> in .env, or a group's ID in <code>TELEGRAM_GROUP_ID</code>.</p>
+        @elseif (! $groupId && ! $consultant?->bot_chat_at)
             <p class="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2"><b>Consultant {{ $consultantId }}</b> has not opened the bot yet: ask them to press /start, or the cards cannot reach them.</p>
         @else
-            <p>Consultant: <b class="text-slate-900">{{ $consultant->displayName() ?? $consultantId }}</b> ({{ $consultantId }}, TELEGRAM_CONSULTANT_ID in .env).</p>
+            <p>Consultant: <b class="text-slate-900">{{ $consultant?->displayName() ?? $consultantId }}</b> ({{ $consultantId }}, TELEGRAM_CONSULTANT_ID in .env).</p>
         @endif
     </div>
 

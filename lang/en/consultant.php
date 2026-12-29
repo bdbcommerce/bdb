@@ -55,6 +55,7 @@ return [
     'vat_not_payer' => 'not a payer',
     'start' => 'Hello! I show you the answers for customers before they are sent. Without your approval the customer gets nothing.',
     'fix_prompt' => 'What should I correct in #:id? Write it or record a voice message.',
+    'fix_prompt_group' => 'What should I correct in #:id? Reply to this message by text or voice.',
     'sent' => '✅ Sent to the customer.',
     'sent_voice' => '✅ The voice message was sent to the customer.',
     'voice_refused' => 'Telegram did not deliver the voice message, so nothing was sent. The customer may not accept voice messages, or the bot may not write in this chat. Press Send to send the text.',

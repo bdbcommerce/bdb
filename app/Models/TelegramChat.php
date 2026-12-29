@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\SalesAssistant\ConsultantDesk;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -23,13 +24,14 @@ class TelegramChat extends Model
     public const ROLES = [
         'sales' => 'Sales chat — leads, requests, notices (TELEGRAM_CHAT_ID in .env)',
         'alerts' => 'Alerts chat — errors and warnings (TELEGRAM_ALERT_CHAT_ID in .env)',
+        'approval' => 'Approval group — every prepared AI reply waits here, any member may decide (TELEGRAM_GROUP_ID in .env)',
         'invoice_source' => 'Invoice source — the bot reads invoice photos here; the weekly sales report and AI notes go here too',
         'invoice_chat' => 'Invoice chat — read invoices are posted here (accountants)',
         'json' => 'JSON recipient — invoice JSON, errors and the daily sales report',
     ];
 
     /** Short role names for badges. */
-    public const ROLE_NAMES = ['sales' => 'Sales chat', 'alerts' => 'Alerts chat', 'invoice_source' => 'Invoice source', 'invoice_chat' => 'Invoice chat', 'json' => 'JSON recipient'];
+    public const ROLE_NAMES = ['sales' => 'Sales chat', 'alerts' => 'Alerts chat', 'approval' => 'Approval group', 'invoice_source' => 'Invoice source', 'invoice_chat' => 'Invoice chat', 'json' => 'JSON recipient'];
 
     /** Roles an admin sets from the group page (stored in the invoice parser settings). */
     public const SETTABLE_ROLES = ['invoice_source' => 'source_chat_id', 'invoice_chat' => 'target_chat_id'];
@@ -62,7 +64,7 @@ class TelegramChat extends Model
     public function roles(): array
     {
         $invoice = InvoiceParserSetting::current();
-        $map = ['sales' => config('services.telegram.chat_id'), 'alerts' => config('services.telegram.alert_chat_id'),
+        $map = ['sales' => config('services.telegram.chat_id'), 'alerts' => config('services.telegram.alert_chat_id'), 'approval' => ConsultantDesk::groupId(),
             'invoice_source' => $invoice->source_chat_id, 'invoice_chat' => $invoice->target_chat_id, 'json' => $invoice->json_chat_id];
 
         return array_keys(array_filter($map, fn ($id) => filled($id) && trim((string) $id) === $this->chat_id));

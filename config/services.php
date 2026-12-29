@@ -90,6 +90,8 @@ return [
         // The person who approves every AI reply to customers (their Telegram ID; they press /start in the bot once).
         // Empty = the AI prepares and sends nothing.
         'consultant_id' => env('TELEGRAM_CONSULTANT_ID'),
+        // A group that gets those cards instead of the consultant's private chat: any member of it may approve.
+        'group_id' => env('TELEGRAM_GROUP_ID'),
         // Outside working hours when the admin has not chosen (Sales assistant → Settings): note | silent.
         'sales_off_hours' => env('SALES_OFF_HOURS', 'note') === 'silent' ? 'silent' : 'note',
         'replies' => filter_var(env('TELEGRAM_BOT_REPLIES', false), FILTER_VALIDATE_BOOLEAN), // true/false, 1/0, on/off, yes/no

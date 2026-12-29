@@ -251,8 +251,8 @@ TXT;
         if (! $this->mayWrite($conversation, $settings, $user) || $settings->gate($user) !== 'talk') {
             return null;
         }
-        if (ConsultantDesk::consultantId() === null) {
-            $this->alerts->report('Sales assistant: no consultant is set', 'Set TELEGRAM_CONSULTANT_ID in .env (the Telegram ID of the person who approves the replies). Until then customers get no answer from the AI.', 'Sales assistant');
+        if (ConsultantDesk::deskId() === null) {
+            $this->alerts->report('Sales assistant: no consultant is set', 'Set TELEGRAM_GROUP_ID (the group that approves the replies) or TELEGRAM_CONSULTANT_ID (one person) in .env. Until then customers get no answer from the AI.', 'Sales assistant');
 
             return null;
         }
@@ -574,7 +574,7 @@ TXT;
 
         // Still the same open question "how should I handle them?": the waiting card is brought up to date, no new one.
         if ($old && $old->draft === '' && $text === '' && $old->chat_conversation_id === $conversation->id) {
-            $old->update(['context' => $context]);
+            $old->update(['context' => $context + array_intersect_key($was, ['to' => 1])]); // the chat its card is in
             rescue(fn () => app(ConsultantDesk::class)->refreshCard($old));
 
             return $old;

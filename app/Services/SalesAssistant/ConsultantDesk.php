@@ -19,6 +19,7 @@ use App\Services\Companies\CompanyLookup;
 use App\Services\Seo\SeoFiles;
 use App\Services\Telegram\TelegramApi;
 use App\Services\TelegramNotifier;
+use App\Services\Uzqr\UzqrDesk;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -28,6 +29,9 @@ use Illuminate\Support\Facades\RateLimiter;
  * card in their chat with the bot: Send, Send as voice (the same words read aloud, instead of the text), Correct (by text or voice → a new card) or "I'll answer myself"; for a new
  * customer the card asks how to handle them. New facts about the customer's company come as a second message and are
  * saved only on their button. Buttons: cd:{draft id}:{action}. The same drafts can be decided in the admin.
+ *
+ * With TELEGRAM_GROUP_ID the cards go to that group instead: any member of it may decide (the first one wins), and
+ * only a reply to one of the bot's messages about a customer is an instruction — other talk in the group is left alone.
  */
 class ConsultantDesk
 {
@@ -68,6 +72,14 @@ class ConsultantDesk
 
     private const PICTURES_ON_CARD = 4;
 
+    /** Where the bot answers now: the chat a button or message came from; null = the chat the cards go to. */
+    private ?string $chat = null;
+
+    /** Name of the member who pressed or wrote (group), else null. */
+    private ?string $actor = null;
+
+    private ?string $actorId = null;
+
     public function __construct(private TelegramApi $api, private VoiceTranscriber $transcriber, private AiErrorAlerts $alerts, private TelegramNotifier $notifier) {}
 
     /** The consultant's Telegram ID, or null when it is not set (or not a personal ID). */
@@ -81,6 +93,43 @@ class ConsultantDesk
     public static function isConsultant(mixed $telegramId): bool
     {
         return is_scalar($telegramId) && self::consultantId() !== null && (string) $telegramId === self::consultantId();
+    }
+
+    /** The group that gets the cards (TELEGRAM_GROUP_ID, or a group ID in TELEGRAM_CONSULTANT_ID), or null: then the consultant's own chat with the bot. */
+    public static function groupId(): ?string
+    {
+        foreach (['group_id', 'consultant_id'] as $key) {
+            if (preg_match('/^-\d{3,20}$/', $id = trim((string) config('services.telegram.'.$key)))) {
+                return $id;
+            }
+        }
+
+        return null;
+    }
+
+    /** The chat the cards go to; null = nobody can approve, so nothing is prepared. */
+    public static function deskId(): ?string
+    {
+        return self::groupId() ?? self::consultantId();
+    }
+
+    private function here(): ?string
+    {
+        return $this->chat ?? self::deskId();
+    }
+
+    /** The person at work: their name goes on the decision. */
+    private function actBy(array $from): void
+    {
+        $this->actorId = (string) $from['id'];
+        $this->actor = mb_substr(TelegramUser::where('telegram_id', $this->actorId)->first()?->displayName()
+            ?? (trim(implode(' ', array_filter([$from['first_name'] ?? null, $from['last_name'] ?? null], 'is_string'))) ?: $this->actorId), 0, 100);
+    }
+
+    /** " — Kamola" in the group, where the others see who decided. */
+    private function signed(): string
+    {
+        return $this->actor !== null ? ' — '.e($this->actor) : '';
     }
 
     /** The language the consultant reads. */
@@ -101,7 +150,8 @@ class ConsultantDesk
     /** Sends the draft's card. False when Telegram did not take it (the tick tries again). */
     public function present(AiShadowDraft $draft): bool
     {
-        $id = self::consultantId();
+        $this->chat = null;
+        $id = self::deskId();
         if ($id === null || Cache::has(self::UNREACHABLE)) {
             return false;
         }
@@ -126,15 +176,18 @@ class ConsultantDesk
     {
         $this->showPictures($draft);
         [$text, $apart] = $this->card($draft);
+        $before = clone $draft; // its card in another chat, when the cards moved
         $draft->card_message_id = null; // a card of an earlier consultant is not ours to reply to
         $silent = ! SalesAssistantSetting::current()->isWorkingTime();
         $sent = $apart && $this->say('<b>#'.$draft->id.' '.self::t('prepared').'</b>'."\n<blockquote>".e($draft->draft).'</blockquote>', for: $draft, silent: $silent) === null
             ? null : $this->say($text, $this->buttons($draft), $draft, $silent);
         if ($sent === null) {
             $error = (array) $this->api->lastError;
-            if (($error['status'] ?? 0) === 403 || str_contains(mb_strtolower((string) ($error['description'] ?? '')), 'chat not found')) {
+            if (($error['status'] ?? 0) === 403 || preg_match('/chat not found|upgraded to a supergroup/i', (string) ($error['description'] ?? ''))) {
                 Cache::put(self::UNREACHABLE, true, now()->addMinutes(self::UNREACHABLE_MINUTES));
-                $this->alerts->report('Sales assistant: cannot write to the consultant', 'Customers wait for their approval. The person with TELEGRAM_CONSULTANT_ID must open the bot and press /start.', 'Sales assistant');
+                self::groupId() !== null
+                    ? $this->alerts->report('Sales assistant: cannot write to the approval group', 'Customers wait for approval. Add the bot to the group with TELEGRAM_GROUP_ID and check the ID in .env (it changes when Telegram turns the group into a supergroup).', 'Sales assistant')
+                    : $this->alerts->report('Sales assistant: cannot write to the consultant', 'Customers wait for their approval. The person with TELEGRAM_CONSULTANT_ID must open the bot and press /start.', 'Sales assistant');
             } else { // this card only: the others go on
                 $tries = (int) ($draft->context['tries'] ?? 0) + 1;
                 $draft->update(['context' => ['tries' => $tries] + (array) $draft->context]);
@@ -143,8 +196,10 @@ class ConsultantDesk
 
             return false;
         }
+        $moved = ($draft->context['to'] ?? $id) !== $id; // the facts are offered again where the card is now
+        $moved && $this->removeButtons($before);
         $draft->update(['card_message_id' => is_scalar($sent['message_id'] ?? null) ? (string) $sent['message_id'] : null, 'card_sent_at' => now(),
-            'context' => ['to' => $id] + (array) $draft->context]);
+            'context' => ['to' => $id] + array_diff_key((array) $draft->context, $moved ? ['facts_shown' => 1] : [])]);
         $this->presentFacts($draft);
 
         return true;
@@ -153,7 +208,7 @@ class ConsultantDesk
     /** shown | refused (not a picture) | failed (Telegram or the download: tried again with the next card) | null = never tried. */
     private static function pictureKey(ChatConversation $conversation, string $fileId): string
     {
-        return 'consultant-picture:'.self::consultantId().':'.$conversation->external_id.':'.md5($fileId);
+        return 'consultant-picture:'.self::deskId().':'.$conversation->external_id.':'.md5($fileId);
     }
 
     /** The customer sent a picture or file that no card has brought to the consultant yet. */
@@ -186,7 +241,7 @@ class ConsultantDesk
 
                 continue;
             }
-            $sent = $this->api->call($m['type'] === 'photo' ? 'sendPhoto' : 'sendDocument', ['chat_id' => self::consultantId(), $m['type'] => $m['file_id'], 'disable_notification' => true,
+            $sent = $this->api->call($m['type'] === 'photo' ? 'sendPhoto' : 'sendDocument', ['chat_id' => self::deskId(), $m['type'] => $m['file_id'], 'disable_notification' => true,
                 'caption' => trim('🖼 #'.$draft->id.' '.$name.(count($waiting) > 1 ? ' · '.($i + 1) : '')."\n".mb_strimwidth((string) ($m['picture'] ?? ''), 0, 800, '…'))]);
             if ($sent === null) {
                 $missing = true;
@@ -198,7 +253,7 @@ class ConsultantDesk
                 continue;
             }
             Cache::put($key, 'shown', now()->addDays(14));
-            is_scalar($sent['message_id'] ?? null) && Cache::put(self::messageKey($sent['message_id']), $draft->id, now()->addDays(14));
+            is_scalar($sent['message_id'] ?? null) && Cache::put(self::messageKey($sent['message_id'], self::deskId()), $draft->id, now()->addDays(14));
         }
         if ($missing !== ! empty($draft->context['not_shown'])) {
             $draft->update(['context' => ['not_shown' => $missing] + (array) $draft->context]);
@@ -208,13 +263,12 @@ class ConsultantDesk
     /** The waiting "how should I handle them?" card after the customer wrote more: changed in place. */
     public function refreshCard(AiShadowDraft $draft): void
     {
-        if (! $draft->card_message_id || ! self::consultantId()) {
+        if (! $draft->card_message_id || ($draft->context['to'] ?? null) !== self::deskId()) {
             return; // not delivered yet: the tick sends it with the new text
         }
         $this->showPictures($draft);
-        $this->api->call('editMessageText', ['chat_id' => self::consultantId(), 'message_id' => (int) $draft->card_message_id, 'text' => $this->card($draft)[0],
+        $this->api->call('editMessageText', ['chat_id' => self::deskId(), 'message_id' => (int) $draft->card_message_id, 'text' => $this->card($draft)[0],
             'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true], 'reply_markup' => ['inline_keyboard' => $this->buttons($draft)]]);
-        $draft->update(['context' => ['to' => self::consultantId()] + (array) $draft->context]);
     }
 
     /** @return array{0: string, 1: bool} the card, and whether the prepared text needs a message of its own (Telegram: 4096) */
@@ -338,7 +392,7 @@ class ConsultantDesk
     /** Only to know, nothing to decide: the customer greeted, or ended the conversation. False = not delivered. */
     public function inform(ChatConversation $conversation, string $key, string $wrote, string $answer = ''): bool
     {
-        if (self::consultantId() === null || Cache::has(self::UNREACHABLE)) {
+        if (self::deskId() === null || Cache::has(self::UNREACHABLE)) {
             return false;
         }
         $user = $conversation->telegramUser;
@@ -357,26 +411,29 @@ class ConsultantDesk
     /** $for: the draft the message is about — shown as a reply to its card, and a reply to it means that customer. */
     private function say(string $text, array $buttons = [], ?AiShadowDraft $for = null, bool $silent = false): ?array
     {
-        $result = $this->api->call('sendMessage', ['chat_id' => self::consultantId(), 'text' => $text, 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]]
+        $chat = $this->here();
+        // A reply only to a card of the same chat: IDs are numbered per chat.
+        $card = ($for?->context['to'] ?? $chat) === $chat ? $for?->card_message_id : null;
+        $result = $this->api->call('sendMessage', ['chat_id' => $chat, 'text' => $text, 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]]
             + ($silent ? ['disable_notification' => true] : [])
-            + ($for?->card_message_id ? ['reply_parameters' => ['message_id' => (int) $for->card_message_id, 'allow_sending_without_reply' => true]] : [])
+            + ($card ? ['reply_parameters' => ['message_id' => (int) $card, 'allow_sending_without_reply' => true]] : [])
             + ($buttons ? ['reply_markup' => ['inline_keyboard' => $buttons]] : []));
         if ($for && is_array($result) && is_scalar($result['message_id'] ?? null)) {
-            Cache::put(self::messageKey($result['message_id']), $for->id, now()->addDays(14));
+            Cache::put(self::messageKey($result['message_id'], $chat), $for->id, now()->addDays(14));
         }
 
         return is_array($result) ? $result : null;
     }
 
-    private static function messageKey(mixed $messageId): string
+    private static function messageKey(mixed $messageId, ?string $chat): string
     {
-        return 'consultant-message:'.self::consultantId().':'.$messageId;
+        return 'consultant-message:'.$chat.':'.$messageId;
     }
 
     public function removeButtons(AiShadowDraft $draft): void
     {
-        $draft->card_message_id && ($draft->context['to'] ?? null) === self::consultantId()
-            && $this->api->call('editMessageReplyMarkup', ['chat_id' => self::consultantId(), 'message_id' => (int) $draft->card_message_id, 'reply_markup' => ['inline_keyboard' => []]]);
+        $draft->card_message_id && in_array($to = $draft->context['to'] ?? null, array_filter([self::groupId(), self::consultantId()]), true)
+            && $this->api->call('editMessageReplyMarkup', ['chat_id' => $to, 'message_id' => (int) $draft->card_message_id, 'reply_markup' => ['inline_keyboard' => []]]);
     }
 
     // --- The consultant's buttons and messages -------------------------------------------------------------------
@@ -387,8 +444,18 @@ class ConsultantDesk
         if (! preg_match('/^cd:(\d{1,18}):([a-z]+)$/', is_string($query['data'] ?? null) ? $query['data'] : '', $m)) {
             return false;
         }
-        if (! self::isConsultant($query['from']['id'] ?? null)) {
+        $from = $query['from']['id'] ?? null;
+        $chat = is_scalar($query['message']['chat']['id'] ?? null) ? (string) $query['message']['chat']['id'] : null;
+        if (self::groupId() !== null && $chat === self::groupId()) {
+            // Only members see the group's messages: whoever presses there may decide.
+            if (! is_scalar($from)) {
+                return true;
+            }
+            $this->actBy($query['from']);
+        } elseif (! self::isConsultant($from)) {
             return true;
+        } else { // their own chat, also for a card sent there before the group was set
+            $this->chat = self::consultantId();
         }
         is_scalar($query['id'] ?? null) && $this->api->call('answerCallbackQuery', ['callback_query_id' => (string) $query['id']]);
         $draft = AiShadowDraft::with('conversation')->find((int) $m[1]);
@@ -435,7 +502,8 @@ class ConsultantDesk
         if (! self::isConsultant($user->telegram_id)) {
             return false;
         }
-        Cache::forget(self::UNREACHABLE); // they wrote: the bot can reach them
+        $this->chat = self::consultantId();
+        self::groupId() === null && Cache::forget(self::UNREACHABLE); // they wrote: the bot can reach them
         $text = is_string($message['text'] ?? null) ? trim($message['text']) : '';
         if (str_starts_with($text, '/start')) {
             $this->say(self::t('start'));
@@ -452,25 +520,24 @@ class ConsultantDesk
         $repliedTo = $message['reply_to_message']['message_id'] ?? null;
         $draft = null;
         if (is_scalar($repliedTo)) {
-            $draft = AiShadowDraft::find(Cache::get(self::messageKey($repliedTo)) ?? 0) ?? AiShadowDraft::where('card_message_id', (string) $repliedTo)->where('context->to', self::consultantId())->latest('id')->first();
+            $draft = $this->draftOf($repliedTo);
             if (! $draft) { // never guess the customer: the expert's question, or ask
                 $holdsQuestion || $this->say(self::t('which_card'));
 
                 return ! $holdsQuestion;
             }
         }
-        // The customer wrote more meanwhile: the words are for the version that waits now.
-        if ($draft?->status === 'stale') {
-            $draft = AiShadowDraft::waiting()->whereIn('chat_conversation_id', ChatConversation::query()->sameChatAs($draft->conversation)->select('id'))->latest('id')->first() ?? $draft;
-        }
+        $draft = $draft ? $this->current($draft) : null;
         if ($draft && $draft->status !== 'pending') {
             $this->say(self::t('outdated', ['id' => $draft->id]));
 
             return true;
         }
-        $draft ??= AiShadowDraft::waiting()->where('awaiting_at', '>=', now()->subMinutes(self::AWAIT_MINUTES))->latest('awaiting_at')->first();
+        // Without a reply only the cards of this chat are meant, never one that waits in the group.
+        $mine = fn () => AiShadowDraft::waiting()->whereNotNull('card_message_id')->where('context->to', self::consultantId());
+        $draft ??= $mine()->where('awaiting_at', '>=', now()->subMinutes(self::AWAIT_MINUTES))->latest('awaiting_at')->first();
         if (! $draft && $holdsQuestion) {
-            if (! AiShadowDraft::waiting()->whereNotNull('card_message_id')->exists()) {
+            if (! $mine()->exists()) {
                 return false;
             }
             $this->say(self::t('which_one')); // a card and an expert question wait: which one is meant?
@@ -479,7 +546,7 @@ class ConsultantDesk
         }
         if (! $draft) {
             // No card chosen: clear only when exactly one waits.
-            $waiting = AiShadowDraft::waiting()->whereNotNull('card_message_id')->limit(2)->get();
+            $waiting = $mine()->limit(2)->get();
             if ($waiting->count() !== 1) {
                 $this->say(self::t($waiting->isEmpty() ? 'nothing_waits' : 'which_card'));
 
@@ -487,22 +554,90 @@ class ConsultantDesk
             }
             $draft = $waiting->first();
         }
+        $this->instruct($draft, $message, $text);
+
+        return true;
+    }
+
+    /**
+     * A message in the approval group. Ours only when it is a reply to a card (or to another message about a customer);
+     * everything else there goes its usual way. Returns true when it was handled.
+     */
+    public function groupMessage(array $message, bool $edited = false): bool
+    {
+        $chat = $message['chat']['id'] ?? null;
+        $repliedTo = $message['reply_to_message']['message_id'] ?? null;
+        if (self::groupId() === null || ! is_scalar($chat) || (string) $chat !== self::groupId() || ! is_scalar($repliedTo) || ! ($draft = $this->draftOf($repliedTo))) {
+            return false;
+        }
+        $from = $message['from'] ?? null;
+        // Only words are an instruction: an invoice photo or "10000 sumga uzqr" sent as a reply goes its usual way.
+        $words = is_string($message['text'] ?? null) ? trim($message['text']) : '';
+        if (($words === '' && ! is_array($message['voice'] ?? null)) || UzqrDesk::parse($words) !== null) {
+            return false;
+        }
+        if (is_array($sender = $message['sender_chat'] ?? null)) {
+            // An anonymous admin writes as the group itself; another chat (a linked channel) is not a member.
+            if ((string) (is_scalar($sender['id'] ?? null) ? $sender['id'] : '') !== self::groupId()) {
+                return false;
+            }
+            $from = ['id' => self::groupId(), 'first_name' => is_string($sender['title'] ?? null) ? $sender['title'] : 'Group admin'];
+        } elseif (! is_array($from) || ! is_scalar($from['id'] ?? null) || ! empty($from['is_bot'])) {
+            return false;
+        }
+        $this->actBy($from);
+        if ($edited) {
+            $this->edited();
+
+            return true;
+        }
+        if (! empty($message['forward_origin']) || ! empty($message['forward_date'])) {
+            $this->say(self::t('no_forward'), for: $draft);
+
+            return true;
+        }
+        $draft = $this->current($draft);
+        if ($draft->status !== 'pending') {
+            $this->say(self::t('outdated', ['id' => $draft->id]));
+
+            return true;
+        }
+        $this->instruct($draft, $message, $words);
+
+        return true;
+    }
+
+    /** The draft a message of ours in this chat was about. */
+    private function draftOf(mixed $messageId): ?AiShadowDraft
+    {
+        return AiShadowDraft::find(Cache::get(self::messageKey($messageId, $this->here())) ?? 0)
+            ?? AiShadowDraft::where('card_message_id', (string) $messageId)->where('context->to', $this->here())->latest('id')->first();
+    }
+
+    /** The customer wrote more meanwhile: the words are for the version that waits now. */
+    private function current(AiShadowDraft $draft): AiShadowDraft
+    {
+        return $draft->status !== 'stale' ? $draft
+            : (AiShadowDraft::waiting()->whereIn('chat_conversation_id', ChatConversation::query()->sameChatAs($draft->conversation)->select('id'))->latest('id')->first() ?? $draft);
+    }
+
+    /** The words (or the voice) for a chosen draft. */
+    private function instruct(AiShadowDraft $draft, array $message, string $text): void
+    {
         if (is_array($message['voice'] ?? null)) {
             $text = $this->transcribe($message['voice']);
             if ($text === null) {
                 $this->say(self::t('voice_failed'));
 
-                return true;
+                return;
             }
         }
         if ($text === '' || str_starts_with($text, '/')) {
             $this->say(self::t('text_or_voice'));
 
-            return true;
+            return;
         }
         $this->correct($draft, mb_substr($text, 0, 3000));
-
-        return true;
     }
 
     /** The question the AI could not answer goes to the experts; their answer comes back as a new card. */
@@ -523,7 +658,7 @@ class ConsultantDesk
     {
         AiShadowDraft::whereNotNull('awaiting_at')->update(['awaiting_at' => null]); // one at a time
         $draft->update(['awaiting_at' => now()]);
-        $this->say(self::t('fix_prompt', ['id' => $draft->id]), for: $draft);
+        $this->say(self::t($this->here() === self::groupId() ? 'fix_prompt_group' : 'fix_prompt', ['id' => $draft->id]), for: $draft);
     }
 
     /** "Send as voice": the same words as a voice message, without the text. No voice made = nothing is sent. */
@@ -538,7 +673,7 @@ class ConsultantDesk
         }
         try {
             $awaiting = $draft->awaiting_at;
-            $this->api->call('sendChatAction', ['chat_id' => self::consultantId(), 'action' => 'record_voice']);
+            $this->api->call('sendChatAction', ['chat_id' => $this->here(), 'action' => 'record_voice']);
             $language = (string) ($draft->context['language'] ?? ($draft->conversation->latestSession()->sales_state ?? [])['language'] ?? SalesAssistantSetting::DEFAULT_LANGUAGE);
             $audio = app(SpeechSynthesizer::class)->synthesize($draft->draft, $language, 'draft-'.$draft->id);
             if ($audio === null) {
@@ -582,21 +717,21 @@ class ConsultantDesk
         if (trim($draft->draft) === '' || $this->customerWroteMore($draft)) {
             return;
         }
-        $name = TelegramUser::where('telegram_id', self::consultantId())->first()?->displayName() ?? 'Consultant';
+        $name = $this->actor ?? TelegramUser::where('telegram_id', self::consultantId())->first()?->displayName() ?? 'Consultant';
         if (! app(SalesAssistant::class)->sendDraft($draft, $draft->draft, $name, $audio)) {
             $this->say(self::t($audio !== null && $draft->fresh()?->status === 'pending' ? 'voice_refused' : 'not_sent'), for: $draft);
 
             return;
         }
         $this->removeButtons($draft);
-        $this->say(self::t($audio === null ? 'sent' : 'sent_voice')
+        $this->say(self::t($audio === null ? 'sent' : 'sent_voice').$this->signed()
             .(empty($draft->context['location_failed']) ? '' : "\n".self::t('no_location')), for: $draft);
     }
 
     /** False when it was sent or replaced a moment ago. */
     private function discard(AiShadowDraft $draft): bool
     {
-        $done = AiShadowDraft::whereKey($draft->id)->where('status', 'pending')->update(['status' => 'discarded', 'awaiting_at' => null, 'decided_by' => 'Consultant', 'decided_at' => now()]);
+        $done = AiShadowDraft::whereKey($draft->id)->where('status', 'pending')->update(['status' => 'discarded', 'awaiting_at' => null, 'decided_by' => $this->actor ?? 'Consultant', 'decided_at' => now()]);
         $done && $this->removeButtons($draft);
 
         return (bool) $done;
@@ -610,13 +745,13 @@ class ConsultantDesk
             return;
         }
         $this->say(self::t($draft->kind === 'reminder' ? 'skipped' : 'own_done',
-            ['url' => e(SeoFiles::publicUrl(route('admin.chat-conversations.show', $draft->conversation)))]), for: $draft);
+            ['url' => e(SeoFiles::publicUrl(route('admin.chat-conversations.show', $draft->conversation)))]).$this->signed(), for: $draft);
     }
 
     /** An instruction or correction: kept for this customer, and the AI prepares a new version to approve. */
     private function correct(AiShadowDraft $draft, string $text): void
     {
-        $this->api->call('sendChatAction', ['chat_id' => self::consultantId(), 'action' => 'typing']);
+        $this->api->call('sendChatAction', ['chat_id' => $this->here(), 'action' => 'typing']);
         // Kept first: a customer message arriving during the turn must not lose it.
         if ($user = $draft->conversation?->telegramUser) {
             $notes = array_filter((array) $user->consultant_notes, fn ($n) => ($n['text'] ?? '') !== mb_substr($text, 0, 1000)); // repeated after "busy"
@@ -653,7 +788,7 @@ class ConsultantDesk
             return null;
         }
         $result = $this->transcriber->transcribeVoice(['file_id' => $voice['file_id'], 'file_unique_id' => $voice['file_unique_id'] ?? null,
-            'telegram_id' => self::consultantId(), 'source' => 'expert'], $file['body'], 'voice.ogg');
+            'telegram_id' => $this->actorId ?? self::consultantId(), 'source' => 'expert'], $file['body'], 'voice.ogg');
         $text = is_array($result) ? trim((string) ($result['text'] ?? '')) : '';
 
         return $text === '' || VoiceTranscriber::isHallucination($text) ? null : $text;
@@ -740,11 +875,12 @@ class ConsultantDesk
     public function tick(): array
     {
         $out = ['cards' => 0, 'reminded' => 0, 'escalated' => 0, 'due' => 0];
-        if (self::consultantId() === null) {
+        $this->chat = null;
+        if (self::deskId() === null) {
             return $out;
         }
         foreach (AiShadowDraft::waiting()->with('conversation')->where('created_at', '>=', now()->subDays(3))->orderBy('id')->get()
-            ->filter(fn ($d) => (! $d->card_sent_at || ($d->context['to'] ?? null) !== self::consultantId()) && ($d->context['tries'] ?? 0) < self::MAX_TRIES)->take(10) as $draft) {
+            ->filter(fn ($d) => (! $d->card_sent_at || ($d->context['to'] ?? null) !== self::deskId()) && ($d->context['tries'] ?? 0) < self::MAX_TRIES)->take(10) as $draft) {
             $this->present($draft) && $out['cards']++;
         }
         $settings = SalesAssistantSetting::current();

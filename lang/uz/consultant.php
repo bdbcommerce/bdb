@@ -55,6 +55,7 @@ return [
     'vat_not_payer' => 'to‘lovchi emas',
     'start' => 'Assalomu alaykum! Mijozlarga javoblarni yuborishdan oldin sizga ko‘rsataman. Sizning tasdig‘ingizsiz mijoz hech narsa olmaydi.',
     'fix_prompt' => '#:id da nimani tuzatamiz? Yozing yoki ovozli xabar yuboring.',
+    'fix_prompt_group' => '#:id da nimani tuzatamiz? Shu xabarga matn yoki ovoz bilan javob (reply) bering.',
     'sent' => '✅ Mijozga yuborildi.',
     'sent_voice' => '✅ Ovozli xabar mijozga yuborildi.',
     'voice_refused' => 'Telegram ovozli xabarni yetkazmadi, mijozga hech narsa yuborilmadi. Balki u ovozli xabarlarni qabul qilmaydi yoki botga bu chatda yozish mumkin emas. Matnni yuborish uchun «Yuborish»ni bosing.',
